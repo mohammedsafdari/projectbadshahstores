@@ -42,13 +42,32 @@ RUN uv sync --frozen --no-install-project --no-dev
 # ---------------------------------------------------------------------------
 # The Tailwind CLI (D93, D95)
 # ---------------------------------------------------------------------------
-# The same pinned version and the same checksum as the development image. A test
-# compares both values, so the two builds can never drift. x64 only: the
-# development PC and the VPS are both x64.
+# Both CPU types are supported: the staging VM is ARM and the production VPS is
+# x64, and the same file has to build for both. The x64 pair is the same pinned
+# version and the same checksum as the development image and it is kept FIRST,
+# because a test compares the first ADD --checksum with that image so the two
+# builds can never drift. Both files are pinned by checksum, so neither build
+# can download a different binary.
 ADD --checksum=sha256:7d24f7fa191d2193b78cd5f5a42a6093e14409521908529f42d80b11fde1f1d4 \
     https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.17/tailwindcss-linux-x64 \
-    /usr/local/bin/tailwindcss
-RUN chmod 755 /usr/local/bin/tailwindcss
+    /opt/tailwind/tailwindcss-linux-x64
+ADD --checksum=sha256:69b1378b8133192d7d2feb12a116fa12d035594f58db3eff215879e4ad8cf39b \
+    https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.17/tailwindcss-linux-arm64 \
+    /opt/tailwind/tailwindcss-linux-arm64
+# uname -m names the machine the image is being built on, so an ARM server and
+# an x64 server each get their own binary. Anything else stops the build with a
+# plain sentence instead of a "cannot execute binary file" from the CSS step.
+# Only the chosen copy is kept: /opt/tailwind is removed at the end.
+RUN set -eux; \
+    case "$(uname -m)" in \
+        aarch64) cli=/opt/tailwind/tailwindcss-linux-arm64 ;; \
+        x86_64) cli=/opt/tailwind/tailwindcss-linux-x64 ;; \
+        *) echo "Unsupported CPU '$(uname -m)': build this image on x86_64 or aarch64." >&2; \
+           exit 1 ;; \
+    esac; \
+    cp "$cli" /usr/local/bin/tailwindcss; \
+    chmod 755 /usr/local/bin/tailwindcss; \
+    rm -rf /opt/tailwind
 
 # The source. .dockerignore keeps .env, .git, media, staticfiles, the tests, the
 # docs and the tools out of the build context.
