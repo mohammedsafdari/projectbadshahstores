@@ -186,6 +186,13 @@ if SENTRY_DSN:
     import sentry_sdk
     from sentry_sdk.integrations.celery import CeleryIntegration
     from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.logging import ignore_logger
+
+    # Internet scanners ask for pages like /actuator/health with the server's IP
+    # address as the Host. Django refuses them with a 400, which is correct and
+    # stays in the server log, but they are not shop errors and must not use up
+    # the free Sentry quota or bury a real error under an alert email.
+    ignore_logger("django.security.DisallowedHost")
 
     # The shop handles phone numbers and delivery addresses, so no cookie, no
     # IP address, no request body and no local variable may leave the server
