@@ -14,9 +14,11 @@ import re
 from pathlib import Path
 
 from django.conf import settings
+from django.utils.module_loading import import_string
 
 from apps.catalog.csv_import import MAX_FILE_BYTES
 from apps.catalog.validators import MAX_IMAGE_BYTES
+from apps.notifications.sms import SmsBackend
 
 ROOT = Path(settings.BASE_DIR)
 
@@ -458,7 +460,7 @@ SAFE_EXACT_VALUES = {
     "HTTP_CF_CONNECTING_IP",
     "HTTP_X_FORWARDED_PROTO,https",
     "django.core.mail.backends.smtp.EmailBackend",
-    "apps.notifications.sms.Msg91SmsBackend",
+    "apps.notifications.msg91.Msg91SmsBackend",
     "Badshah Stores <orders@shop.example.com>",
 }
 
@@ -489,6 +491,17 @@ def test_production_env_example_holds_no_real_secret() -> None:
         name, separator, value = stripped.partition("=")
         assert separator == "=", stripped
         assert _is_safe_value(value), (name, value)
+
+
+def test_production_env_example_sms_backend_path_imports() -> None:
+    # A dotted path in an example file is only text until something imports it,
+    # and this one was wrong on the first real run.
+    line = next(
+        line for line in _read(PROD_ENV_EXAMPLE).splitlines() if line.startswith("SMS_BACKEND=")
+    )
+    backend = import_string(line.partition("=")[2])
+
+    assert issubclass(backend, SmsBackend)
 
 
 def test_deploy_files_use_lf_line_endings() -> None:
