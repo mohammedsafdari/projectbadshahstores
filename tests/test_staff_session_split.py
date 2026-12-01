@@ -120,6 +120,21 @@ def test_the_staff_logout_ends_only_the_staff_session() -> None:
     assert "data-my-orders-link" in client.get(reverse("home")).content.decode()
 
 
+@override_settings(STAFF_SESSION_COOKIE_NAME=STAFF_COOKIE)
+def test_every_staff_screen_shows_the_staff_logout() -> None:
+    _staff_owner()
+    client = Client()
+    _admin_login(client)
+    logout_url = reverse("admin:logout")
+
+    for screen in ("staff_order_list", "staff_pick_list"):
+        html = client.get(reverse(screen)).content.decode()
+
+        # It proves staff screens have their own layout: without it staff could not end the session.
+        assert f'action="{logout_url}"' in html
+        assert "Staff logout" in html
+
+
 def test_the_shared_cookie_name_keeps_django_behaviour() -> None:
     client = Client()
     client.force_login(_staff_owner())
