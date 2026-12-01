@@ -97,7 +97,7 @@ def test_an_anonymous_visitor_is_redirected_from_the_invoice_page() -> None:
     response = Client().get(_html_url(order))
 
     assert response.status_code == 302
-    assert reverse("account_login") in response["Location"]
+    assert reverse("admin:login") in response["Location"]
 
 
 def test_an_anonymous_visitor_is_redirected_from_the_invoice_pdf() -> None:
@@ -106,7 +106,7 @@ def test_an_anonymous_visitor_is_redirected_from_the_invoice_pdf() -> None:
     response = Client().get(_pdf_url(order))
 
     assert response.status_code == 302
-    assert reverse("account_login") in response["Location"]
+    assert reverse("admin:login") in response["Location"]
 
 
 def test_an_anonymous_visitor_is_redirected_from_the_customer_invoice_pdf() -> None:

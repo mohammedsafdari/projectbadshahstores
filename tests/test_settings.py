@@ -428,7 +428,7 @@ def test_the_locale_middleware_sits_after_sessions_and_before_common(
 
     middleware = list(settings.MIDDLEWARE)
     shop_locale = middleware.index("apps.core.middleware.ShopLocaleMiddleware")
-    sessions = middleware.index("django.contrib.sessions.middleware.SessionMiddleware")
+    sessions = middleware.index("apps.accounts.session_middleware.SplitSessionMiddleware")
     common = middleware.index("django.middleware.common.CommonMiddleware")
 
     assert shop_locale == sessions + 1
