@@ -36,7 +36,7 @@ def test_every_staff_url_requires_login() -> None:
         response = Client().get(reverse(name))
 
         assert response.status_code == 302, name
-        assert reverse("account_login") in response["Location"], name
+        assert reverse("admin:login") in response["Location"], name
 
 
 def test_every_staff_post_checks_its_capability() -> None:
