@@ -36,11 +36,11 @@ def _view_orders_only() -> User:
     return viewer
 
 
-def test_order_list_anonymous_redirects_to_login() -> None:
+def test_order_list_anonymous_redirects_to_admin_login() -> None:
     response = Client().get(reverse("staff_order_list"))
 
     assert response.status_code == 302
-    assert reverse("account_login") in response["Location"]
+    assert reverse("admin:login") in response["Location"]
     assert "next=" in response["Location"]
 
 
