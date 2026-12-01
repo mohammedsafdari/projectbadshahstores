@@ -1,7 +1,7 @@
 """Staff order screens under ``/staff/`` (D79 amendment).
 
 Every view is wrapped by ``staff_required``: it first sends a guest to the
-shop login with ``next``, then refuses a signed-in user without the role
+admin login with ``next``, then refuses a signed-in user without the role
 capability with a plain 403 page (D75). The 42a services check the capability
 again, so hiding a button is never the only guard.
 
@@ -61,7 +61,7 @@ from apps.orders.staff_services import (
 )
 from apps.payments.refunds import latest_refund, refund_is_stuck
 
-LOGIN_URL = reverse_lazy("account_login")
+LOGIN_URL = reverse_lazy("admin:login")
 
 # Every refusal a staff action may raise, shown as one plain sentence.
 ACTION_ERRORS = (
@@ -94,7 +94,7 @@ def staff_required(
 ) -> Callable[[Callable[..., HttpResponse]], Callable[..., HttpResponse]]:
     """Require a signed-in staff member with this capability (D75).
 
-    ``login_required`` runs first, so an anonymous visitor is sent to the shop
+    ``login_required`` runs first, so an anonymous visitor is sent to the admin
     login with ``next`` instead of seeing a 403 page. The capability check
     then runs before the view touches anything.
     """
