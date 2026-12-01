@@ -1,209 +1,181 @@
-# Slice 55 checklist: the first staging run
+# Slice 55 checklist (v2): staging on Oracle, as it really ran
 
-Staging runs on an Oracle Always Free VM behind a free DuckDNS name with a Let's
-Encrypt certificate (no Cloudflare in front, no purchase). Nothing in slices 52
-to 54f1 has run for real yet, so every step here can turn up a small fix.
+Staging ran on an Oracle Always Free Ampere VM (ARM, `aarch64`, Ubuntu 24.04, 2 OCPU,
+12 GB) behind a free DuckDNS name with a Let's Encrypt certificate and no Cloudflare in
+front. This v2 replaces v1 with what the first real run taught. Commands for the PC are
+Windows Command Prompt; commands for the VM are Ubuntu bash and start with "On the
+server". Never paste a secret into a chat, a prompt file or the repository. `NAME` is the
+DuckDNS name (`badshahstores`) and `VM-IP` the VM's public address.
 
-Conventions: commands for your PC are Windows 11 Command Prompt. Commands for
-the VM are Ubuntu bash and always start with "On the server". Never paste a
-secret into a chat, a prompt file or the repository.
+## 0. Before you start
 
-Replace `NAME` below with your DuckDNS name (for example `badshahstores`), so the
-host is `NAME.duckdns.org`.
+- Oracle account active (Free Tier, no payment method needed), DuckDNS name reserved.
+- In Bitwarden: Sentry DSN, healthchecks.io ping URL, `age1...` public key, R2 values
+  (account ID, media host, two token pairs), Razorpay TEST key pair and webhook secret.
+- Stay inside Always Free: shape VM.Standard.A1.Flex, at most 4 OCPU and 24 GB in total.
+  Never click Upgrade.
+- `docker/Dockerfile.prod` must build on ARM (Slice 55f1). Production (x64) uses the same file.
 
-## 0. What must exist first
+## 1. The VM and the network
 
-- Oracle account active, home region Mumbai or Hyderabad.
-- DuckDNS name `NAME` reserved.
-- The Sentry DSN, the healthchecks.io ping URL and the `age1...` public key in
-  Bitwarden.
-- R2 is NOT needed for the first deploy. With `R2_BUCKET_NAME` empty the shop
-  keeps photos in the local media folder. Sections 8 and 9 wait for R2.
-- If the VM is an Ampere (ARM) shape: `docker/Dockerfile.prod` downloads the x64
-  Tailwind binary, so a small fix (choose the arm64 file on an ARM machine) must
-  be committed and pushed BEFORE section 5. An AMD x64 VM needs no fix.
+1. Compute, Instances, Create. Name `badshah-staging`, image Ubuntu 24.04 (stay on 24.04,
+   do not run `do-release-upgrade`), shape A1.Flex 2 OCPU and 12 GB. Leave Shielded
+   instance and Confidential computing OFF.
+2. Networking: create a new VCN and a new public subnet. If the form greys out the public
+   IP switch, create the instance anyway and add the address afterwards: instance, the
+   primary VNIC, IP administration, the three dots on the private address, Edit,
+   Ephemeral public IP.
+3. SSH key: generate a pair, download BOTH files at once, and put the private key in
+   Bitwarden. Save them as `%USERPROFILE%\.ssh\badshah-staging.key` and `.key.pub`.
+4. Boot volume and everything else: defaults.
+5. Ingress rules (subnet, Default Security List): TCP 80 and 443 from `0.0.0.0/0`, and TCP 22.
+   **Port 22 stays open to `0.0.0.0/0` on staging**, because a home provider can change the
+   outgoing address from one connection to the next (88.x, 92.x and 178.x all appeared for one
+   PC). That is acceptable only because the image takes SSH keys only: check
+   `sudo sshd -T | grep -i -E "passwordauthentication|permitrootlogin"` shows
+   `passwordauthentication no`, and install fail2ban. Production must NOT leave port 22 open:
+   use a fixed address or a VPN.
 
-## 1. Create the VM (Oracle console)
+## 2. First login (Command Prompt, VPN and WARP off)
 
-1. Compute, Instances, Create instance. Name `badshah-staging`.
-2. Image: Ubuntu 22.04 or 24.04. Shape: an Always Free shape only (check the
-   "Always Free eligible" label). Ampere A1 with 2 OCPU and 12 GB is the roomy
-   one; AMD Micro (1 GB) is too small to build the images.
-3. Networking: keep the default VCN and a public subnet, assign a public IPv4.
-4. SSH key: let Oracle generate a pair and save the PRIVATE key file somewhere
-   safe on your PC (for example `C:\Users\<you>\.ssh\badshah-staging.key`), and
-   keep a copy in Bitwarden.
-5. Boot volume: the default 50 GB is fine.
-6. Create, wait for "Running", note the public IP address.
+    icacls "%USERPROFILE%\.ssh\badshah-staging.key" /inheritance:r
+    icacls "%USERPROFILE%\.ssh\badshah-staging.key" /grant:r "%USERNAME%:R"
+    ssh -i "%USERPROFILE%\.ssh\badshah-staging.key" ubuntu@VM-IP
 
-## 2. Network rules (Oracle's own firewall)
+In PowerShell write `$env:USERPROFILE` instead of `%USERPROFILE%`. A second window is the
+safe way to test any change to the port 22 rule.
 
-Docker bypasses `ufw`, so the firewall that counts is the one outside the VM.
-Virtual cloud network, the subnet's Security List, Ingress Rules. Keep only:
-
-| Source CIDR | Protocol | Port | Why |
-|---|---|---|---|
-| your home IP /32 | TCP | 22 | SSH, only from you |
-| 0.0.0.0/0 | TCP | 80 | HTTP (certificate check and redirect) |
-| 0.0.0.0/0 | TCP | 443 | HTTPS |
-
-Delete the default rule that allows 22 from everywhere. If your home IP changes
-you edit this one rule. (Production will allow 80 and 443 only from Cloudflare's
-published ranges; staging has no Cloudflare, so it is open.)
-
-## 3. DuckDNS points at the VM
-
-On duckdns.org put the VM's public IP next to `NAME` and click update. From
-your PC (Command Prompt) check it:
-
-    nslookup NAME.duckdns.org
-
-The answer must be the VM's IP.
-
-## 4. Log in and prepare the server
-
-From your PC:
-
-    ssh -i C:\Users\<you>\.ssh\badshah-staging.key ubuntu@<VM-IP>
-
-On the server:
+## 3. Prepare the server (On the server)
 
     sudo apt-get update && sudo apt-get -y upgrade
-    sudo apt-get install -y git curl age certbot
+    sudo apt-get install -y git curl age certbot fail2ban
     curl -fsSL https://get.docker.com | sudo sh
     sudo usermod -aG docker $USER
 
-Log out and in again (so the docker group applies), then:
+Log out and in, then check `uname -m` says `aarch64` and that `docker --version`,
+`docker compose version` and `age --version` work. No swap file is needed with 12 GB.
+Oracle's Ubuntu image blocks 80 and 443 on the VM itself:
 
-    docker --version
-    docker compose version
-    age --version
+    sudo iptables -I INPUT 1 -p tcp --dport 80 -j ACCEPT
+    sudo iptables -I INPUT 1 -p tcp --dport 443 -j ACCEPT
+    sudo netfilter-persistent save
 
-A swap file protects the small VM during the image build:
+## 4. DuckDNS, the code and the certificate
 
-    sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
-    sudo mkswap /swapfile && sudo swapon /swapfile
-    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+1. duckdns.org: put `VM-IP` next to `NAME`, update, and check `nslookup NAME.duckdns.org`.
+2. Clone INTO the folder name the scripts expect:
 
-## 5. Get the code
+        git clone https://github.com/mohammedsafdari/projectbadshahstores.git badshahstore
+        cd badshahstore
 
-On the server:
+3. The certificate (port 80 must be free, so do it before the first deploy):
 
-    git clone https://github.com/mohammedsafdari/projectbadshahstores.git badshahstore
-    cd badshahstore
+        sudo certbot certonly --standalone -d NAME.duckdns.org -m YOUR@EMAIL --agree-tos --no-eff-email
+        sudo mkdir -p /etc/badshahstore/certs
+        sudo cp /etc/letsencrypt/live/NAME.duckdns.org/fullchain.pem /etc/badshahstore/certs/origin.pem
+        sudo cp /etc/letsencrypt/live/NAME.duckdns.org/privkey.pem /etc/badshahstore/certs/origin.key
+        sudo chmod 644 /etc/badshahstore/certs/origin.pem
+        sudo chmod 600 /etc/badshahstore/certs/origin.key
 
-## 6. The certificate (Let's Encrypt for the DuckDNS name)
+   It lasts 90 days. Certbot's own renewal cannot work while nginx holds port 80, so renew by
+   hand around day 60: `docker compose -f docker-compose.prod.yml stop nginx`,
+   `sudo certbot renew`, copy both files again, `docker compose -f docker-compose.prod.yml start nginx`.
 
-nginx will not start without its two certificate files, so get them BEFORE the
-first deploy. certbot needs port 80 free, which it is until the stack runs.
-
-On the server:
-
-    sudo certbot certonly --standalone -d NAME.duckdns.org -m <your-email> --agree-tos --no-eff-email
-    sudo mkdir -p /etc/badshahstore/certs
-    sudo cp /etc/letsencrypt/live/NAME.duckdns.org/fullchain.pem /etc/badshahstore/certs/origin.pem
-    sudo cp /etc/letsencrypt/live/NAME.duckdns.org/privkey.pem /etc/badshahstore/certs/origin.key
-    sudo chmod 644 /etc/badshahstore/certs/origin.pem
-    sudo chmod 600 /etc/badshahstore/certs/origin.key
-
-The certificate lasts 90 days. Put a reminder in your calendar for day 60 and
-renew by hand (certbot's own timer cannot renew while nginx holds port 80):
-
-    cd ~/badshahstore
-    docker compose -f docker-compose.prod.yml stop nginx
-    sudo certbot renew
-    sudo cp /etc/letsencrypt/live/NAME.duckdns.org/fullchain.pem /etc/badshahstore/certs/origin.pem
-    sudo cp /etc/letsencrypt/live/NAME.duckdns.org/privkey.pem /etc/badshahstore/certs/origin.key
-    docker compose -f docker-compose.prod.yml start nginx
-
-## 7. The `.env` file
-
-On the server, in `~/badshahstore`:
+## 5. The `.env` (On the server, in `~/badshahstore`)
 
     cp deploy/production.env.example .env
-    nano .env
-
-Generate the random values on the server and paste them in (`-hex` keeps them
-safe inside database addresses):
-
+    chmod 600 .env
     python3 -c "import secrets; print(secrets.token_urlsafe(50))"
     openssl rand -hex 24
 
-Use a new `openssl rand -hex 24` for each of `POSTGRES_PASSWORD` and
-`REDIS_PASSWORD`. Values to set for staging:
+Use one `openssl` value for `POSTGRES_PASSWORD` and a second, different one for
+`REDIS_PASSWORD` (the first is applied only when Postgres first creates its volume; changing it
+later in `.env` does not change the real database password). Leave `DATABASE_URL` and
+`REDIS_URL` empty: Compose builds them. Staging values:
 
-| Variable | Staging value |
+| Variable | Value |
 |---|---|
-| `SECRET_KEY` | the `token_urlsafe` output |
-| `POSTGRES_USER`, `POSTGRES_DB` | `badshah` |
-| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | two different `openssl` values |
-| `ALLOWED_HOSTS` | `NAME.duckdns.org` |
-| `CSRF_TRUSTED_ORIGINS` | `https://NAME.duckdns.org` |
-| `SITE_BASE_URL` | `https://NAME.duckdns.org` |
-| `CLIENT_IP_HEADER` | `HTTP_X_REAL_IP` (no Cloudflare on staging) |
-| `SECURE_HSTS_SECONDS` | `3600` (stays low until after the soft launch) |
-| `SENTRY_DSN` | your DSN |
-| `SENTRY_ENVIRONMENT` | `staging` |
-| `AGE_RECIPIENT` | your `age1...` public key |
-| `BACKUP_PING_URL` | your healthchecks.io ping URL |
-| `PAYMENT_PROVIDER` | empty until the Razorpay test keys exist |
-| `ORDER_EMAIL_ENABLED`, `ORDER_SMS_ENABLED` | `0` |
+| `ALLOWED_HOSTS` | `NAME.duckdns.org` (no quotes) |
+| `CSRF_TRUSTED_ORIGINS`, `SITE_BASE_URL` | `https://NAME.duckdns.org` |
+| `CLIENT_IP_HEADER` | `HTTP_X_REAL_IP` (no Cloudflare in front) |
+| `SENTRY_ENVIRONMENT` | `staging`; `SENTRY_TRACES_SAMPLE_RATE=0` for errors only |
+| `SMS_BACKEND` | `apps.notifications.msg91.Msg91SmsBackend` (the old example path was wrong) |
+| `R2_BUCKET_NAME`, `R2_MEDIA_HOST` | `badshah-media-staging`, `pub-<id>.r2.dev` (no `https://`) |
+| `R2_BACKUP_BUCKET` | `badshah-backups-staging` (the name is `R2_BACKUP_BUCKET`) |
+| Media token / backup token | each pair only on its own lines; never mixed |
+| `AGE_RECIPIENT`, `BACKUP_PING_URL` | the `age1...` public key, the healthchecks.io URL |
+| `PAYMENT_PROVIDER` and Razorpay lines | see section 8 |
 
-Leave every R2 variable empty for now. If `prod.py` refuses the `CHANGE_ME`
-Razorpay lines with the provider empty, note the exact message; that is a small
-fix for the agent, not for you to edit around. Save a copy of the finished
-`.env` as a Secure Note in Bitwarden (staging only).
+Check: `grep -n CHANGE_ME .env` lists only the three `RAZORPAY_*` lines until section 8, and
+`docker compose -f docker-compose.prod.yml config > /dev/null && echo config-ok` prints config-ok.
 
-Then check the file is private:
+## 6. Deploy
 
-    chmod 600 .env
+    bash deploy/deploy.sh 2>&1 | tee ~/deploy-first.log
 
-## 8. The first deploy
-
-On the server:
-
-    docker compose -f docker-compose.prod.yml config > /dev/null && echo config-ok
-    bash deploy/deploy.sh
-
-It ends with a health check through nginx and writes the rollback markers only
-if that passes. If it stops, copy the last 30 lines of its output and send them
-to Claude. Do not edit code on the server.
-
-Create the first staff user:
+Do NOT run `git pull` first: `deploy.sh` fetches and checks out the commit itself and leaves
+the repository on a detached HEAD, so `git pull` then fails. A rollback is
+`bash deploy/deploy.sh "$(cat .deploy-previous)"`. Run `docker compose` commands only inside
+`~/badshahstore`. Then create the first staff user and the real catalogue rows:
 
     docker compose -f docker-compose.prod.yml run --rm web python manage.py createsuperuser
+    docker compose -f docker-compose.prod.yml run --rm web python manage.py seed_catalog
 
-## 9. Verification (the eight items from the handoff, staging version)
+`seed_catalog --demo` and `--demo-stock` refuse to run without DEBUG; never switch DEBUG on
+for a server. Add stock by hand: /admin/, Stock, Receive.
 
-Tick each one; send Claude any that fail, with the exact message.
+## 7. Phone numbers and OTP on staging
 
-1. `config` and `build` succeeded (section 8) and `nginx -t` passes:
-   `docker compose -f docker-compose.prod.yml exec nginx nginx -t`
-2. Deploys: change nothing, run `bash deploy/deploy.sh` again and load the home
-   page (no 502, proves the nginx reload). Then test a deploy with quotes around
-   the `ALLOWED_HOSTS` value, and a rollback:
-   `bash deploy/deploy.sh "$(cat .deploy-previous)"`
-3. CSP: open `https://NAME.duckdns.org/` in a browser, developer tools Console
-   open. Visit `/`, a category, a product, the cart, `/offline/`, `/staff/`,
-   `/admin/`. Zero CSP errors. (The Cloudflare path itself is production only.)
-   The Razorpay TEST payment waits for the test keys; if a Razorpay host is
-   blocked, widen exactly one CSP directive.
-4. Media: with R2 not yet active, upload a product photo and confirm it shows
-   from the local folder. The R2 test waits for activation.
-5. Backups (after R2): `bash deploy/backup.sh`, a file in the backup bucket, the
-   healthchecks.io check turns green, a Sentry test message arrives, then
-   `bash deploy/restore_test.sh` and compare the row counts. Use the private
-   `age` key from your PC for any manual decrypt.
-6. Firewall: from a phone on mobile data, port 22 must NOT answer; 80 redirects
-   to HTTPS; 443 works.
-7. `.env` values from section 7 are in place; `ALLOWED_HOSTS` has no quotes
-   problem.
-8. Lighthouse on staging with `docs/lighthouse.md` (the first run is the
-   baseline).
+No SMS provider exists yet, so a code is never sent. Mark a TEST customer's phone as verified:
 
-## 10. After the run
+    docker compose -f docker-compose.prod.yml run --rm web python manage.py shell -c "from django.contrib.auth import get_user_model; print(list(get_user_model().objects.values_list('phone', 'phone_verified_at')))"
+    docker compose -f docker-compose.prod.yml run --rm web python manage.py shell -c "from django.utils import timezone; from django.contrib.auth import get_user_model; print(get_user_model().objects.filter(phone='+91XXXXXXXXXX').update(phone_verified_at=timezone.now()))"
 
-Send Claude the results as a list of numbers with PASS or FAIL and the exact
-error for each FAIL. Small fixes go to the agent as one prompt per file. When
-Oracle or R2 or the card is the blocker, nothing here changes: the section
-simply waits.
+The real OTP path is tested only when MSG91 and its DLT templates exist.
+
+## 8. Razorpay TEST payment
+
+In `.env`: `PAYMENT_PROVIDER=razorpay` and the three `RAZORPAY_*` values from Bitwarden
+(`rzp_test_` key, secret, and the webhook secret you invented), then `bash deploy/deploy.sh`.
+In the dashboard (Test Mode), Settings, Webhooks: URL
+`https://NAME.duckdns.org/payments/webhook/razorpay/`, the same secret, events `order.paid`,
+`payment.captured`, `payment.failed`, `refund.processed`, `refund.failed`. Pay with a Razorpay
+TEST card (Mastercard 5267 3181 8797 5449, any future expiry and CVV), press Success on the mock
+bank page. Razorpay's own window may show a phone number saved in the browser: the shop sends no
+customer details. `PAYMENT_ENABLED_METHODS` is not read by the checkout; the methods shown are
+whatever the Razorpay account has enabled (UPI was not available on the test account). Check
+/admin/, Payments, Webhook events: `order.paid` is stored as `payment.captured`, so one payment
+gives two such rows with different event IDs, and the payment is counted once.
+
+## 9. Backup, restore test, uptime
+
+1. `bash deploy/backup.sh` ends with `backup ok`; a `.age` file is in the backup bucket; the
+   healthchecks.io check turns green; this prints a Sentry issue within a minute:
+   `docker compose -f docker-compose.prod.yml exec -T web python manage.py shell -c "import sentry_sdk; sentry_sdk.capture_message('badshahstore runbook test'); sentry_sdk.flush(timeout=5)"`
+2. Nightly: `crontab -e` and add
+   `30 2 * * * cd /home/ubuntu/badshahstore && /usr/bin/bash deploy/backup.sh 2>&1 | /usr/bin/logger -t badshahstore-backup`
+   (the example cron file uses `/srv/...`, which is not this path). Next day:
+   `journalctl -t badshahstore-backup --since today | tail`.
+3. Restore test: from the PC copy the AGE key (`key.txt`, NOT the SSH key) to the server memory
+   folder with `scp -i "%USERPROFILE%\.ssh\badshah-staging.key" "PATH\key.txt" ubuntu@VM-IP:/dev/shm/key.txt`,
+   run `AGE_IDENTITY_FILE=/dev/shm/key.txt bash deploy/restore_test.sh`, then
+   `shred -u /dev/shm/key.txt` and check it is gone. Do the same monthly and once before launch.
+4. UptimeRobot: HTTP monitor, `https://NAME.duckdns.org/health/` (the scheme once), 5 minutes.
+
+## 10. Verification results (30 November 2026)
+
+1 nginx test and config: pass. 2 redeploy, quoted `ALLOWED_HOSTS`, rollback: pass. 3 CSP:
+clean on seven pages (the `webextension.js` console error came from a browser extension).
+4 R2 photo upload and display from the media host: pass. 5 backup, ping, Sentry, restore: pass.
+6 80 and 443 reachable, 80 redirects to 443; port 22 open by choice (section 1). 7 `.env`: done.
+8 Lighthouse (mobile): home 100/96/100/100, category 99/96/100/100, product 99/96/100/100, cart
+100/96/100/58, search 100/96/100/69. The two low SEO scores are the deliberate noindex pages.
+After the contrast fix (Slice 55f3a) the home page scored 100 on all four.
+
+## 11. Known gaps carried forward
+
+Real OTP via MSG91, Razorpay `prefill` for the customer, UPI at live activation, staff and shop
+sessions (Slice 56), other white-on-orange buttons (22 templates use `bg-brand-500`), Cloudflare
+specifics (CSP through Cloudflare, `CF-Connecting-IP`, origin certificate, firewall by Cloudflare
+ranges) which can only be proved on production, and an SSH route that does not depend on port 22
+being open to everyone.
