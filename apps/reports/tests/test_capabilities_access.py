@@ -42,19 +42,19 @@ def _client_for(user: User) -> Client:
 
 
 @pytest.mark.parametrize("name", (*PAGES, "reports_cost_prices"))
-def test_anonymous_is_sent_to_the_shop_login(name: str) -> None:
+def test_anonymous_is_sent_to_the_admin_login(name: str) -> None:
     response = Client().get(reverse(name))
 
     assert response.status_code == 302
-    assert reverse("account_login") in response["Location"]
+    assert reverse("admin:login") in response["Location"]
 
 
 @pytest.mark.parametrize("name", CSV_URLS)
-def test_anonymous_csv_is_sent_to_the_shop_login(name: str) -> None:
+def test_anonymous_csv_is_sent_to_the_admin_login(name: str) -> None:
     response = Client().get(reverse(name))
 
     assert response.status_code == 302
-    assert reverse("account_login") in response["Location"]
+    assert reverse("admin:login") in response["Location"]
 
 
 @pytest.mark.parametrize("name", PAGES)
