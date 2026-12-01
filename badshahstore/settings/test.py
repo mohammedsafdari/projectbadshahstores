@@ -8,6 +8,8 @@ pytest-django adds the test_ prefix to the database name automatically, so
 this module does not override the database name here.
 """
 
+from django.conf.global_settings import SESSION_COOKIE_NAME
+
 from badshahstore.settings.base import *  # noqa: F403
 
 DEBUG = False
@@ -24,6 +26,11 @@ CACHES = {
         "LOCATION": "badshahstore-test",
     }
 }
+
+# The test run keeps one session cookie so that force_login works on every
+# page; the tests in tests/test_staff_session_split.py turn the split on with
+# override_settings.
+STAFF_SESSION_COOKIE_NAME = SESSION_COOKIE_NAME
 
 # The fake gateway is allowed in tests, so no test ever touches the network.
 # Each test still chooses its provider through override_settings.
