@@ -59,6 +59,13 @@
           <a href="{% url "product_list" %}">Shop</a>
           <a href="{% url "cart_detail" %}">Cart{% include "cart/_header_count.html" %}</a>
           {% if user.is_authenticated %}
+          {% if user.is_staff %}
+          {# The staff area keeps its own session, so this ends the admin session and leaves the shop's alone (D72). #}
+          <form method="post" action="{% url "admin:logout" %}" class="inline">
+            {% csrf_token %}
+            <button type="submit" class="text-sm text-gray-700 hover:text-brand-600">Staff logout</button>
+          </form>
+          {% else %}
           <a href="{% url "address_list" %}">Addresses</a>
           <a href="{% url "order_list" %}" data-my-orders-link>My orders</a>
           <a href="{% url "account_home" %}" data-my-account-link>My account</a>
@@ -67,6 +74,7 @@
             {% csrf_token %}
             <button type="submit" class="text-sm text-gray-700 hover:text-brand-600">Logout</button>
           </form>
+          {% endif %}
           {% else %}
           <a href="{% url "account_login" %}">Login</a>
           {% endif %}
