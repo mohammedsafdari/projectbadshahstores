@@ -20,7 +20,14 @@
     <div class="mx-auto max-w-3xl px-3 py-3">
       <div class="flex items-center justify-between gap-3">
         <a href="{% url 'staff_home' %}" class="text-lg font-bold">Badshah Store</a>
-        <a href="{% url 'home' %}" class="text-sm text-gray-600 underline">{% translate "Shop site" %}</a>
+        <div class="flex items-center gap-4">
+          <a href="{% url 'home' %}" class="text-sm text-gray-600 underline">{% translate "Shop site" %}</a>
+          {# The staff session is its own cookie (D72), so these screens need their own way out. #}
+          <form method="post" action="{% url 'admin:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="px-2 py-2 text-sm text-gray-600 underline">{% translate "Staff logout" %}</button>
+          </form>
+        </div>
       </div>
       {# The reports link asks the capability itself, so every staff page shows it (D85). #}
       {% can_view_reports request.user as show_reports %}
