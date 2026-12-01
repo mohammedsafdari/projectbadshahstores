@@ -69,7 +69,7 @@ def test_page_needs_view_reports() -> None:
 
     anonymous = Client().get(url)
     assert anonymous.status_code == 302
-    assert reverse("account_login") in anonymous["Location"]
+    assert reverse("admin:login") in anonymous["Location"]
     assert member_client().get(url).status_code == 403
     assert staff_client(User.ROLE_PACKER).get(url).status_code == 403
     assert staff_client(User.ROLE_OWNER).get(url).status_code == 200
