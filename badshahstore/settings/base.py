@@ -133,7 +133,8 @@ MIDDLEWARE = [
     # response (D93). Right after SecurityMiddleware so no other middleware can
     # build a response before the nonce exists.
     "apps.core.csp.ContentSecurityPolicyMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
+    # The admin and staff area keep their own session cookie (D72).
+    "apps.accounts.session_middleware.SplitSessionMiddleware",
     # The shop's language choice: Django's own cookie and header rule, except
     # that the staff and admin pages always stay English (D92). It reads the
     # session, so it sits after SessionMiddleware and before CommonMiddleware.
@@ -251,6 +252,10 @@ SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT", default=False)
 SECURE_HSTS_SECONDS = env("SECURE_HSTS_SECONDS", default=0)
 SESSION_COOKIE_SECURE = env("SESSION_COOKIE_SECURE", default=True)
 CSRF_COOKIE_SECURE = env("CSRF_COOKIE_SECURE", default=True)
+
+# The cookie used for /admin/ and /staff/ only, so a staff login is never seen
+# on the shop and a shop login is never seen in the staff area.
+STAFF_SESSION_COOKIE_NAME = "staffsessionid"
 
 if env("SECURE_PROXY_SSL_HEADER", default=()):
     SECURE_PROXY_SSL_HEADER = env("SECURE_PROXY_SSL_HEADER")
