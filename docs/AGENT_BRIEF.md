@@ -28,6 +28,10 @@ You are the coding agent for Badshah Store, a custom e-commerce site for a retai
 - Touch only the files the prompt names or clearly needs. No drive-by refactors, no renames, no formatting-only changes to other files.
 - Do not invent business rules. If something is undecided, choose the simplest default, and list it under "Open questions" in your final message so Claude can add it to `docs/open_questions.md`.
 - Use exact edits on existing files (small, targeted changes). Never rewrite a whole existing file.
+- From Slice 57 on, every new route must be added to the route inventory; a test fails when a route is not in it, so the route and its row go in together.
+- A slice that touches a permission, a limit or a money rule needs at least one mutation on that exact line.
+- Never write personal data (phone, address, OTP, token) to a log, an exception message or Sentry.
+- In Phase 8, read the authentication, permission, payment and privacy parts of a diff before anything else.
 
 ## Common mistakes to avoid
 - Django string model references are `"app_label.ModelName"` (for example `"catalog.Product"`), never `"apps.catalog.Product"`. If the class is defined earlier in the same file, pass the class itself.

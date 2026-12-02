@@ -115,6 +115,7 @@ Product attributes must support: **flag for own-brand vs third-party**, food-spe
 - **Automated tests required** for: pricing/GST calculations, cart totals, stock reservation and race conditions, order state transitions, payment webhook idempotency, coupon rules, permission checks, delivery-zone/slot validation. Aim for high coverage on `services/` modules.
 - Structured logging, Sentry integration, health-check endpoint, database backups with a documented restore procedure.
 - Accessibility: semantic HTML, labels, keyboard navigation, sufficient contrast.
+- **Phase 8 turns this section into slices**; `docs/security_plan.md` is the list and its gate (section 4) must pass before any live customer data.
 
 ### 9. Build plan (work strictly in this order; stop after each phase and wait for me)
 
@@ -126,7 +127,8 @@ Product attributes must support: **flag for own-brand vs third-party**, food-spe
 - **Phase 5, Admin operations**: pick lists, invoices (GST PDF), delivery-staff view, promotions, reports, roles/permissions.
 - **Phase 6, Notifications and polish**: WhatsApp/SMS/email providers, PWA, SEO (sitemap, meta, JSON-LD), performance tuning, Hindi i18n scaffolding.
 - **Phase 7, Production readiness**: security hardening review, load testing basics, deployment scripts, backups/restore test, monitoring, runbook, soft-launch checklist.
-- **Phase 8 (later)**: pan-India shipping for own-brand products (Shiprocket), subscriptions/"monthly basket", loyalty, and AI features via a separate FastAPI service (semantic search, WhatsApp ordering assistant, demand forecasting).
+- **Phase 8, Security**: customers, the vendor side (owner and staff) and the shop site go through fourteen safety slices, from the route inventory to the gate, all listed in `docs/security_plan.md`, before any real customer data.
+- **Phase 9 (later)**: pan-India shipping for own-brand products (Shiprocket), subscriptions/"monthly basket", loyalty, and AI features via a separate FastAPI service (semantic search, WhatsApp ordering assistant, demand forecasting).
 
 ### 10. How I want you to work
 

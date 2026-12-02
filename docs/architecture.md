@@ -179,7 +179,7 @@ The "Import CSV" page on the variant list uploads a file, parses it (`csv_import
 ## 5. India-specific handling
 
 - GST: HSN code and GST rate per variant, editable data, never hardcoded. Default own-brand packaged-food GST `5%` until confirmed by CA. Compute and display GST-inclusive prices (MRP is inclusive in India).
-- Invoicing: GSTIN and HSN on invoice; CGST/SGST split for intra-state Madhya Pradesh sales; IGST for inter-state (later business phase, Phase 8 in the build plan). Support for inter-state is wired as a capability, not necessarily used in Phase 1.
+- Invoicing: GSTIN and HSN on invoice; CGST/SGST split for intra-state Madhya Pradesh sales; IGST for inter-state (later business phase, Phase 9 in the build plan). Support for inter-state is wired as a capability, not necessarily used in Phase 1.
 - Legal Metrology: own-brand variant fields (net quantity, MRP, manufacturer details, best before) shown on product pages.
 - FSSAI: licence number in footer and on own-brand product pages; expiry tracked.
 - Consumer Protection (E-Commerce) Rules, 2020: seller details, grievance officer contact, transparent pricing, refund/cancellation policy, no hidden charges.
@@ -222,6 +222,15 @@ The "Import CSV" page on the variant list uploads a file, parses it (`csv_import
 - Loyalty program.
 - FastAPI microservice for AI features (semantic product search, WhatsApp ordering assistant, demand forecasting). Business logic stays in service modules callable from an API later.
 
-## 9. Open items
+## 9. Security (Phase 8)
+
+Phase 8 is the security phase (D100): `docs/security_plan.md` is the plan, its section 1 lists what is already in place and its section 4 is the gate. This section keeps only the shape.
+- OTP codes are stored as an HMAC, with 5 wrong attempts and 5 requests per phone per hour and per-IP limits in the cache that fail open.
+- Money is recorded only from a verified Razorpay webhook (HMAC over the raw body) or a server-to-server fetch (D77).
+- A Content-Security-Policy with a fresh nonce per request, a Permissions-Policy, HSTS at one hour, secure session and CSRF cookies (D93).
+- Staff and shop sessions are separate cookies (D99); staff rights come from the owner-editable capability matrix (D75); `AuditLog` writes one row per change (D44); the stock ledger is append-only.
+- Sentry runs with `send_default_pii=False`; photo uploads are checked for extension, size and content; backups are encrypted with `age` and a restore test exists (D96, D97).
+
+## 10. Open items
 
 See `docs/open_questions.md`. Items that affect architecture are flagged there with who must answer.

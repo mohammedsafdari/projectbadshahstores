@@ -208,11 +208,26 @@ Each item says when to ask again. At the start of every slice, Claude lists the 
 - [ ] Replace the five placeholder icons in `static/img/pwa/` with the real logo under the same file names — owner; before launch; default in use: the letter "B" on orange, and each icon stays under the 100 KiB the icon test allows, a guard against a huge file and not a size target (D91, raised in 50f1)
 - [x] The Content-Security-Policy arrives in Phase 7 and needs `worker-src 'self'`, `manifest-src 'self'` and `font-src 'self'` for the two bundled Devanagari faces — closed (Slice 52, 15 November 2026, D93): all three directives are in the policy, which every response now carries
 - [ ] Full Hindi i18n content: the scaffolding is done (Slice 51, 15 November 2026, D92 — the switch, the cookie, the middleware, the header form and the Hindi product name), and no string is translated yet, so the content is still open; `docs/hindi.md` has the order — developer/owner; before `HINDI_ENABLED` is switched on in production
-- [ ] Pan-India shipping for own-brand products — later business phase (Phase 8 in PROJECT_INSTRUCTIONS.md, not the current catalogue and inventory phase)
+- [ ] Pan-India shipping for own-brand products — later business phase (Phase 9 in PROJECT_INSTRUCTIONS.md, not the current catalogue and inventory phase)
 - [ ] Subscriptions / monthly basket — deferred
 - [ ] Loyalty program — deferred
 - [ ] FastAPI AI service (semantic search, WhatsApp assistant, demand forecasting) — deferred
 - [x] Tailwind build step before launch — closed (Slice 52, 15 November 2026, D93): the pinned CDN is gone and every page links `static/css/app.css`, built by the standalone Tailwind CLI v3.4.17 from `static/src/tailwind.css` and `tailwind.config.js`; the dev compose service watches it and CI builds and checks it on every push
+
+### Added at the start of Phase 8 (security, D100)
+The twelve questions of `docs/security_plan.md` section 6, each with its default and the slice that asks again. The plan is D100; the defaults stay in use until the owner answers.
+- [ ] Phase numbering: security is Phase 8 and the old Phase 8 is Phase 9 — owner; closed by D100 (2 December 2026), so it is not asked again; default in use: yes, security is Phase 8 and pan-India shipping, subscriptions, loyalty and AI are Phase 9 (D100)
+- [ ] Second factor for staff — owner; ask again before Slice 61; default in use: an authenticator app (TOTP) with ten recovery codes, for every account that can open `/admin/` or `/staff/`
+- [ ] Move the admin path off `/admin/` — owner; ask again before Slice 61; default in use: yes, the path comes from `ADMIN_URL_PATH`
+- [ ] Staff session limits — owner; ask again before Slice 61; default in use: 30 minutes idle and 12 hours absolute
+- [ ] Customer session limits — owner; ask again before Slice 60; default in use: 30 days, with OTP re-verification for sensitive changes
+- [ ] COD cap for a customer with no delivered order — owner; ask again before Slice 63; default in use: an owner-set value in `ShopSettings`, starting at Rs 2,000
+- [ ] Second approver for a large refund or cash adjustment — owner; ask again before Slice 63; default in use: a threshold of Rs 2,000 once a second staff account exists, until then an owner email alert only
+- [ ] Bot check at OTP request and checkout — owner; ask again before Slice 63; default in use: build the Cloudflare Turnstile hook now and switch it on at production
+- [ ] Field-level encryption of phone and address — owner; ask again before Slice 67; default in use: no, with an ADR that gives the reasons and access control, disk encryption and encrypted backups instead
+- [ ] Retention periods — owner/CA; ask again before Slice 66; default in use: OTP rows 1 day, the send log 90 days, search words 180 days, saved carts 30 days (already built), inactive customers 24 months with a notice first, and tax invoices as the CA says
+- [ ] Grievance officer — owner; ask again before Slice 65; default in use: the owner, with the shop email and phone on one page
+- [ ] Independent review before the soft launch — owner; ask again before Slice 71; default in use: the OWASP ZAP baseline plus one friend developer, with a paid test optional
 
 ## How to use this file
 - Items with `[TO BE FILLED: ...]` are placeholders in the docs, not guesses.
@@ -300,3 +315,18 @@ Everything below is written and tested as text, and **none of it has been run**:
 - [ ] Ports 80 and 443 restricted to Cloudflare's published address ranges **in the provider's own firewall**, with port 22 open only to the owner's address — owner/deployment; Slice 55, before the site is public; default in use: nothing is configured, so anyone who reaches the origin address directly can forge `CF-Connecting-IP` and bypass a per-IP limit (D89, D95)
 - [ ] One R2 media upload with the photo displayed from the media host, and one Razorpay test payment through the real proxy — owner/deployment; Slice 55; default in use: both are proved by tests only (D77, D94)
 - [ ] The memory test of `docs/hosting_and_costs.md` section 5 and a real Lighthouse measurement — developer/owner; Slice 55; default in use: 1 vCPU / 2 GB, and no Lighthouse number yet (D76, D90)
+
+### Added at the start of Phase 8 (security, D100)
+The twelve defaults above, restated where the defaults are collected.
+- Security is Phase 8 and pan-India shipping, subscriptions, loyalty and AI are Phase 9 (D100).
+- Second factor: an authenticator app (TOTP) with ten recovery codes for every staff account.
+- The admin path comes from `ADMIN_URL_PATH`, not the default `/admin/`.
+- Staff sessions: 30 minutes idle, 12 hours absolute.
+- Customer sessions: 30 days, with OTP re-verification for sensitive changes.
+- COD cap for a customer with no delivered order: Rs 2,000 to start, stored in `ShopSettings`.
+- A second approver above Rs 2,000 once a second staff account exists; until then an owner email.
+- The bot-check hook is built and switched off until production sits behind Cloudflare.
+- No field-level encryption of phone and address; an ADR gives the reasons.
+- Retention: OTP rows 1 day, send log 90 days, search words 180 days, saved carts 30 days, inactive customers 24 months with a notice, tax invoices as the CA says.
+- The grievance officer is the owner, with the shop email and phone on one page.
+- Independent review before the soft launch: ZAP plus one friend developer; a paid test is optional.

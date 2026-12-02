@@ -441,7 +441,7 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
   4. Pin codes: 452014 is also served. All three pins (452012, 452014 and 453331) share the same fee, free-delivery and minimum-order rules for now. This supersedes D55 point 5's "served pin codes for now are 452012 and 453331".
   5. Delivery day: no slot is shown and there is no time window. An order placed before the 17:00 cutoff is delivered the same day, otherwise the next day. The cutoff stays data. This supersedes "next morning" in D55 point 6; the rest of point 6 (17:00 replaces the 16:00 in the brief and in `docs/architecture.md`, stored as data) stands.
 - **Why:** Route B keeps the counter running on software the staff already know and puts the online shop in front of customers soonest; an in-store POS is a second product about the size of Phase 2, so it is planned after Phase 7 rather than blocking Phase 3. A real credit limit and balance is the khata the shop actually runs, so the website tracks it from the start instead of only flagging credit customers. One-gram steps match how loose goods are weighed, and paisa rounding is already the project rule. Serving the shop's own pin stops a rule with no business reason from excluding staff and nearby customers. Showing a delivery day instead of a slot removes a promise the shop cannot keep, because it has no time windows.
-- **Known limits:** The POS is not designed yet; its 27 to 39 slice estimate and its invoice numbering wait for Phase 8 planning and the CA. Staff record khata payments in the admin, and starting limits are set per customer in the admin (Slice 37a). How website orders reach the billing software and the billing stock export format stay open until Slice 34. No delivery slot or time window is built in the MVP.
+- **Known limits:** The POS is not designed yet; its 27 to 39 slice estimate and its invoice numbering wait for Phase 9 planning and the CA. Staff record khata payments in the admin, and starting limits are set per customer in the admin (Slice 37a). How website orders reach the billing software and the billing stock export format stay open until Slice 34. No delivery slot or time window is built in the MVP.
 
 ## D56. Marking variants loose in bulk
 
@@ -1242,3 +1242,27 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
   7. **Not changed:** the capabilities and the 403 page, the shop login, `phone_verified_at`, and the admin site itself. A separate admin host (for example `admin.<domain>`) stays an option for production.
 - **Why:** The owner saw that an admin login showed up on the shop and that a guest on `/staff/` was sent to a login that cannot admit staff; D72 had two account spaces but one session, so the spaces were not really apart.
 - **Amends D72:** D72 keeps the two kinds of account as separate rows; this entry changes how each one signs in, so a session belongs to one space only.
+
+## D100. Phase 8 is security, and the old Phase 8 is Phase 9 (Slice 56m)
+
+- **Decision:** (2 December 2026) Security gets its own phase before the production build and any live
+  customer data. `docs/security_plan.md` holds the fourteen slices (57 to 71), the gate and the owner tasks.
+  Slice 57 builds a route inventory and a test that fails when a route is not in it; slices 58 to 60 protect
+  customers, 61 and 62 the vendor side, 63 and 64 the shop and the site, 65 and 66 privacy (DPDP), 67 to 70
+  secrets, supply chain, detection and infrastructure, and 71 is the proof and the gate. The old Phase 8
+  (pan-India shipping, subscriptions, loyalty, AI) is renumbered Phase 9. The remaining Phase 7 items
+  continue after slices 57 to 64.
+- **Why:** The shop will hold real names, phones, addresses and order history, and the staff screens move
+  money. The first read of the repo found strong basics (hashed OTP codes with attempt limits, a verified
+  payment webhook, a CSP, split sessions, an audit log) and a short list of gaps: no staff second factor, a
+  default admin path, no SMS cost ceiling, no security event trail, no proof of ownership checks on every
+  customer route, no dependency or secret scanning, and the privacy duties of the DPDP rules unbuilt. The
+  DPDP security and breach duties take full effect in May 2027, so the design is built in before launch.
+- **Defaults in use until answered** (twelve open questions, `docs/open_questions.md`): TOTP for all staff,
+  the admin path from an environment variable, staff sessions 30 minutes idle and 12 hours absolute, a COD
+  cap for new customers, a second approver above Rs 2,000 once a second staff account exists, the bot-check
+  hook built and switched off until Cloudflare, no field-level encryption, the retention periods in the plan,
+  the owner as grievance officer.
+- **Not decided here:** the legal texts (the CA or a lawyer reads them), the retention years of tax
+  invoices, and whether to pay for an outside penetration test.
+- **Amends:** the build plan in `PROJECT_INSTRUCTIONS.md` section 9 (Phase 8 and Phase 9).
