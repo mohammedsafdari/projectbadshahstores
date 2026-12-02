@@ -217,17 +217,17 @@ Each item says when to ask again. At the start of every slice, Claude lists the 
 ### Added at the start of Phase 8 (security, D100)
 The twelve questions of `docs/security_plan.md` section 6, each with its default and the slice that asks again. The plan is D100; the defaults stay in use until the owner answers.
 - [ ] Phase numbering: security is Phase 8 and the old Phase 8 is Phase 9 — owner; closed by D100 (2 December 2026), so it is not asked again; default in use: yes, security is Phase 8 and pan-India shipping, subscriptions, loyalty and AI are Phase 9 (D100)
-- [ ] Second factor for staff — owner; ask again before Slice 61; default in use: an authenticator app (TOTP) with ten recovery codes, for every account that can open `/admin/` or `/staff/`
-- [ ] Move the admin path off `/admin/` — owner; ask again before Slice 61; default in use: yes, the path comes from `ADMIN_URL_PATH`
-- [ ] Staff session limits — owner; ask again before Slice 61; default in use: 30 minutes idle and 12 hours absolute
-- [ ] Customer session limits — owner; ask again before Slice 60; default in use: 30 days, with OTP re-verification for sensitive changes
-- [ ] COD cap for a customer with no delivered order — owner; ask again before Slice 63; default in use: an owner-set value in `ShopSettings`, starting at Rs 2,000
-- [ ] Second approver for a large refund or cash adjustment — owner; ask again before Slice 63; default in use: a threshold of Rs 2,000 once a second staff account exists, until then an owner email alert only
-- [ ] Bot check at OTP request and checkout — owner; ask again before Slice 63; default in use: build the Cloudflare Turnstile hook now and switch it on at production
-- [ ] Field-level encryption of phone and address — owner; ask again before Slice 67; default in use: no, with an ADR that gives the reasons and access control, disk encryption and encrypted backups instead
-- [ ] Retention periods — owner/CA; ask again before Slice 66; default in use: OTP rows 1 day, the send log 90 days, search words 180 days, saved carts 30 days (already built), inactive customers 24 months with a notice first, and tax invoices as the CA says
-- [ ] Grievance officer — owner; ask again before Slice 65; default in use: the owner, with the shop email and phone on one page
-- [ ] Independent review before the soft launch — owner; ask again before Slice 71; default in use: the OWASP ZAP baseline plus one friend developer, with a paid test optional
+- [ ] Second factor for staff — owner; ask again before Slice 59; default in use: an authenticator app (TOTP) with ten recovery codes, for every account that can open `/admin/` or `/staff/`
+- [ ] Move the admin path off `/admin/` — owner; ask again before Slice 59; default in use: yes, the path comes from `ADMIN_URL_PATH`
+- [ ] Staff session limits — owner; ask again before Slice 59; default in use: 30 minutes idle and 12 hours absolute
+- [ ] Customer session limits — owner; ask again before Slice 58; default in use: 30 days, with OTP re-verification for sensitive changes
+- [ ] COD cap for a customer with no delivered order — owner; ask again before Slice 60; default in use: an owner-set value in `ShopSettings`, starting at Rs 2,000
+- [ ] Second approver for a large refund or cash adjustment — owner; ask again before Slice 59; default in use: a threshold of Rs 2,000 once a second staff account exists, until then an owner email alert only
+- [ ] Bot check at OTP request and checkout — owner; ask again before Slice 60; default in use: build the Cloudflare Turnstile hook now and switch it on at production
+- [ ] Field-level encryption of phone and address — owner; ask again before Slice 63; default in use: no, with an ADR that gives the reasons and access control, disk encryption and encrypted backups instead
+- [ ] Retention periods — owner/CA; ask again before Slice 62; default in use: OTP rows 1 day, the send log 90 days, search words 180 days, saved carts 30 days (already built), inactive customers 24 months with a notice first, and tax invoices as the CA says
+- [ ] Grievance officer — owner; ask again before Slice 62; default in use: the owner, with the shop email and phone on one page
+- [ ] Independent review before the soft launch — owner; ask again before Slice 65; default in use: the OWASP ZAP baseline plus one friend developer, with a paid test optional
 
 ## How to use this file
 - Items with `[TO BE FILLED: ...]` are placeholders in the docs, not guesses.

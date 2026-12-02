@@ -1246,12 +1246,9 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
 ## D100. Phase 8 is security, and the old Phase 8 is Phase 9 (Slice 56m)
 
 - **Decision:** (2 December 2026) Security gets its own phase before the production build and any live
-  customer data. `docs/security_plan.md` holds the fourteen slices (57 to 71), the gate and the owner tasks.
-  Slice 57 builds a route inventory and a test that fails when a route is not in it; slices 58 to 60 protect
-  customers, 61 and 62 the vendor side, 63 and 64 the shop and the site, 65 and 66 privacy (DPDP), 67 to 70
-  secrets, supply chain, detection and infrastructure, and 71 is the proof and the gate. The old Phase 8
-  (pan-India shipping, subscriptions, loyalty, AI) is renumbered Phase 9. The remaining Phase 7 items
-  continue after slices 57 to 64.
+  customer data. `docs/security_plan.md` holds the nine slices (57 to 65), the gate and the owner tasks.
+  Slice 57 builds a route inventory, the audit and the customer data-access tests; 58 protects customer login and sessions; 59 the vendor side; 60 orders, payments and abuse; 61 the web application; 62 privacy (DPDP); 63 secrets, supply chain, detection and incident response; 64 the production infrastructure; 65 the proof and the gate.
+  The old Phase 8 (pan-India shipping, subscriptions, loyalty, AI) is renumbered Phase 9. The remaining Phase 7 items may be interleaved after slice 61, and the production build and the soft launch wait for the slice 65 gate.
 - **Why:** The shop will hold real names, phones, addresses and order history, and the staff screens move
   money. The first read of the repo found strong basics (hashed OTP codes with attempt limits, a verified
   payment webhook, a CSP, split sessions, an audit log) and a short list of gaps: no staff second factor, a
@@ -1266,3 +1263,4 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
 - **Not decided here:** the legal texts (the CA or a lawyer reads them), the retention years of tax
   invoices, and whether to pay for an outside penetration test.
 - **Amends:** the build plan in `PROJECT_INSTRUCTIONS.md` section 9 (Phase 8 and Phase 9).
+- **Re-cut (Slice 56n):** the first plan had fourteen small slices; the owner asked for fewer, larger ones that are easy to follow in git, so they were merged into nine on the same day. No decision changed.

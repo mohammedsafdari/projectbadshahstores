@@ -127,7 +127,7 @@ Product attributes must support: **flag for own-brand vs third-party**, food-spe
 - **Phase 5, Admin operations**: pick lists, invoices (GST PDF), delivery-staff view, promotions, reports, roles/permissions.
 - **Phase 6, Notifications and polish**: WhatsApp/SMS/email providers, PWA, SEO (sitemap, meta, JSON-LD), performance tuning, Hindi i18n scaffolding.
 - **Phase 7, Production readiness**: security hardening review, load testing basics, deployment scripts, backups/restore test, monitoring, runbook, soft-launch checklist.
-- **Phase 8, Security**: customers, the vendor side (owner and staff) and the shop site go through fourteen safety slices, from the route inventory to the gate, all listed in `docs/security_plan.md`, before any real customer data.
+- **Phase 8, Security**: customers, the vendor side (owner and staff) and the shop site go through nine safety slices (57 to 65), from the route inventory to the gate, all listed in `docs/security_plan.md`, before any real customer data.
 - **Phase 9 (later)**: pan-India shipping for own-brand products (Shiprocket), subscriptions/"monthly basket", loyalty, and AI features via a separate FastAPI service (semantic search, WhatsApp ordering assistant, demand forecasting).
 
 ### 10. How I want you to work
