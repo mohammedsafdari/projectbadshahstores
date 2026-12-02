@@ -330,3 +330,8 @@ The twelve defaults above, restated where the defaults are collected.
 - Retention: OTP rows 1 day, send log 90 days, search words 180 days, saved carts 30 days, inactive customers 24 months with a notice, tax invoices as the CA says.
 - The grievance officer is the owner, with the shop email and phone on one page.
 - Independent review before the soft launch: ZAP plus one friend developer; a paid test is optional.
+
+### Added in Slice 57 (the route inventory, D101)
+- [ ] The payment pages carry the printed order number in the path (`/payments/status/BS/26-27/000001/`), which is sequential and guessable; every lookup filters by the signed-in customer, so a guessed number is a plain 404 — owner/developer; Slice 60 (orders, payments and abuse); default in use: keep the number and rely on the ownership filter (D101)
+- [ ] Three GETs write on purpose — `payment_return` (asks the provider and stores the answer, idempotent), `product_search` (one search-word count) and `checkout` (the session's checkout group) — owner/developer; ask again before Slice 61; default in use: keep all three, each recorded with its reason in `apps/core/route_access.py` (D101)
+- [ ] `staff_home` is the one staff route with no single capability: it takes any staff sign-in and redirects to the first screen the role opens — owner/developer; Slice 59 reviews the matrix; default in use: keep it as it is, with its reason in the inventory (D101)

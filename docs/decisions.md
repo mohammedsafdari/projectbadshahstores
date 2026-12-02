@@ -1264,3 +1264,48 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
   invoices, and whether to pay for an outside penetration test.
 - **Amends:** the build plan in `PROJECT_INSTRUCTIONS.md` section 9 (Phase 8 and Phase 9).
 - **Re-cut (Slice 56n):** the first plan had fourteen small slices; the owner asked for fewer, larger ones that are easy to follow in git, so they were merged into nine on the same day. No decision changed.
+
+## D101. The route inventory and the customer data-access proof (Slice 57)
+
+- **Decision:** (2 December 2026) Every URL of the shop is listed once, in code, with who may open it — and a
+  test fails when a route is not listed or an entry is stale.
+  1. **One inventory.** `apps/core/route_access.py` holds one entry per route, keyed by the route's URL name.
+     An entry says the access class (`PUBLIC`, `CUSTOMER`, `CUSTOMER_OBJECT` for a route taking the id, uuid or
+     order number of something a customer owns, `STAFF` with the capability name, `ADMIN`, `WEBHOOK`,
+     `HEALTH`), which requests can write, whether the route answers a GET at all, its rate-limit scope, and
+     whether it is CSRF-exempt. The Django admin's hundreds of pages are one `ADMIN` entry under the `admin:`
+     namespace. There are 78 entries: 24 PUBLIC, 9 CUSTOMER, 10 CUSTOMER_OBJECT, 32 STAFF, 1 ADMIN,
+     1 WEBHOOK, 1 HEALTH; 33 can write and 16 of those are POST-only.
+  2. **A route without an entry fails the suite.** `tests/test_route_inventory.py` walks
+     `get_resolver().url_patterns`, descends into a plain `include()` and stops at a namespace; it builds each
+     sample URL from the route's own converters (`int` 1, `uuid` a fixed uuid, `slug`/`str` a word, `path`
+     `X/1`). A route the builder cannot make would carry its own arguments or a reason, and the test counts the
+     entries that use a reason (one today: `staff_home`).
+  3. **The matrices.** A guest never gets 200 on a protected route and is sent to the shop or staff login; a
+     guest never gets a 5xx on a public one; a customer never opens a staff or admin route; a staff member
+     whose role lacks a capability gets the 403 page; an owner gets the page; only the payment webhook is
+     CSRF-exempt; a state-changing POST-only route answers 405 to a GET and the archive route is proved to
+     write nothing on one.
+  4. **404, not 403, for another person's object.** A customer asking for an order, order group, address,
+     invoice PDF, payment page or confirmation that belongs to someone else gets the same plain 404 page as
+     for an id that does not exist, with nothing of the real object in it. The staff 403 page is unchanged.
+     `tests/test_customer_data_access.py` proves it for all ten customer-owned routes with two customers, and
+     compares the body with the missing-object page.
+  5. **What was found.** No missing ownership filter and no missing login guard: every lookup already
+     filtered by `user` and all ten customer-owned routes already required a sign-in, so this slice changed
+     no product code.
+     Three GETs write on purpose and are recorded with their reason: `payment_return` (idempotent, the
+     provider supplies the facts, D77), `product_search` (one search-word count, D89) and `checkout` (the
+     session's checkout group, D66). For 2, `next` is checked everywhere; for 3, the payment pages take the
+     printed order number, which is sequential and guessable, but every lookup is filtered by the signed-in
+     customer, so a guessed number is a 404 — unguessable public ids belong to Slice 60. `health/` answers
+     only `{"status": "ok"}`, and no staff export carries a customer name, phone or address.
+  6. **What a later slice must do.** Slice 58 keeps every `next` check; 59 reviews the STAFF matrix and keeps
+     `staff_home`'s reason; 60 removes the guessable order number from the payment path; 61 proves
+     `no-store` on every personal page; and every slice that adds a route adds its entry and its row in
+     `docs/security_audit.md` in the same commit.
+- **Why:** The plan's gap 4 was "no proof that every route checks who may open it, and no proof that each
+  customer object route checks ownership". The proof now runs with the suite: 452 new tests, and a route
+  added without its entry fails on the next run.
+- **Not changed:** no model, no migration, no setting, no dependency; the shop's behaviour is exactly as
+  it was, and `docs/security_audit.md` records the twelve plan gaps and where each one is closed.

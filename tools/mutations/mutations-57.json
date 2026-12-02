@@ -1,0 +1,197 @@
+{
+  "tests": [
+    "tests/test_customer_data_access.py",
+    "tests/test_route_inventory.py"
+  ],
+  "mutations": [
+    {
+      "id": "57-01",
+      "file": "apps/core/route_access.py",
+      "old": "    \"staff_order_list\": _staff_page(Capability.VIEW_ORDERS),",
+      "new": "    \"staff_order_list\": RouteAccess(PUBLIC),",
+      "note": "a staff screen is reclassified PUBLIC, so the matrix stops guarding it"
+    },
+    {
+      "id": "57-02",
+      "file": "apps/core/route_access.py",
+      "old": "    \"staff_pick_list\": _staff_page(Capability.VIEW_ORDERS),\n",
+      "new": "",
+      "note": "a route loses its inventory entry"
+    },
+    {
+      "id": "57-03",
+      "file": "apps/core/route_access.py",
+      "old": "    \"address_archive\": RouteAccess(CUSTOMER_OBJECT, writes_on=(\"POST\",), accepts_get=False),",
+      "new": "    \"address_archive\": RouteAccess(CUSTOMER_OBJECT),",
+      "note": "a state-changing route is marked as not changing state"
+    },
+    {
+      "id": "57-04",
+      "file": "apps/core/route_access.py",
+      "old": "        WEBHOOK, writes_on=(\"POST\",), accepts_get=False, csrf_exempt=True",
+      "new": "        WEBHOOK, writes_on=(\"POST\",), accepts_get=False",
+      "note": "the inventory no longer says the webhook skips CSRF"
+    },
+    {
+      "id": "57-05",
+      "file": "apps/core/route_access.py",
+      "old": "    \"health\": RouteAccess(HEALTH),",
+      "new": "    \"health\": RouteAccess(PUBLIC),",
+      "note": "the probe page is reclassified as a public page"
+    },
+    {
+      "id": "57-06",
+      "file": "apps/core/route_access.py",
+      "old": "    \"staff_cancel\": _staff_action(Capability.STAFF_CANCEL),",
+      "new": "    \"staff_cancel\": _staff_action(Capability.VIEW_ORDERS),",
+      "note": "the wrong capability is named for the cancel action"
+    },
+    {
+      "id": "57-07",
+      "file": "apps/orders/staff_views.py",
+      "old": "            if not has_capability(request.user, capability):",
+      "new": "            if False:",
+      "note": "the capability check is turned into if False, so every staff member passes"
+    },
+    {
+      "id": "57-08",
+      "file": "apps/orders/staff_views.py",
+      "old": "            if not has_capability(request.user, capability):",
+      "new": "            if has_capability(request.user, capability):",
+      "note": "the capability check is inverted, so the owner is refused and others pass"
+    },
+    {
+      "id": "57-09",
+      "file": "apps/orders/staff_views.py",
+      "old": "        @wraps(view)\n        @login_required(login_url=LOGIN_URL)\n",
+      "new": "        @wraps(view)\n",
+      "note": "login_required is removed from the staff wrapper, so a guest meets a 403"
+    },
+    {
+      "id": "57-10",
+      "file": "apps/orders/staff_views.py",
+      "old": "                    {\"capability\": str(Capability(capability).label)},\n                    status=403,",
+      "new": "                    {\"capability\": str(Capability(capability).label)},\n                    status=200,",
+      "note": "a refused staff member gets the 403 page with a 200 status"
+    },
+    {
+      "id": "57-11",
+      "file": "apps/orders/views.py",
+      "old": "    \"\"\"One order with its progress timeline and actions (D70).\"\"\"\n    user = _current_user(request)\n    try:\n        order = get_user_order_by_group(user, group)",
+      "new": "    \"\"\"One order with its progress timeline and actions (D70).\"\"\"\n    user = _current_user(request)\n    try:\n        order = Order.objects.get(checkout_group=group)",
+      "note": "the owner filter is removed from the order detail lookup"
+    },
+    {
+      "id": "57-12",
+      "file": "apps/orders/views.py",
+      "old": "    \"\"\"The customer's own confirmation page, found by checkout group (D66).\"\"\"\n    user = _current_user(request)\n    try:\n        order = get_user_order_by_group(user, group)",
+      "new": "    \"\"\"The customer's own confirmation page, found by checkout group (D66).\"\"\"\n    user = _current_user(request)\n    try:\n        order = Order.objects.get(checkout_group=group)",
+      "note": "the owner filter is removed from the confirmation lookup"
+    },
+    {
+      "id": "57-13",
+      "file": "apps/orders/views.py",
+      "old": "    404, exactly like every other order page (D18, D70).\n    \"\"\"\n    user = _current_user(request)\n    try:\n        order = get_user_order_by_group(user, group)",
+      "new": "    404, exactly like every other order page (D18, D70).\n    \"\"\"\n    user = _current_user(request)\n    try:\n        order = Order.objects.get(checkout_group=group)",
+      "note": "the owner filter is removed from the invoice PDF lookup"
+    },
+    {
+      "id": "57-14",
+      "file": "apps/orders/views.py",
+      "old": "    \"\"\"Ask before cancelling, then call the existing cancel service (D70).\"\"\"\n    user = _current_user(request)\n    try:\n        order = get_user_order_by_group(user, group)",
+      "new": "    \"\"\"Ask before cancelling, then call the existing cancel service (D70).\"\"\"\n    user = _current_user(request)\n    try:\n        order = Order.objects.get(checkout_group=group)",
+      "note": "the owner filter is removed from the cancel lookup"
+    },
+    {
+      "id": "57-15",
+      "file": "apps/orders/views.py",
+      "old": "    except OrderNotFoundError:\n        raise Http404(\"Order not found.\") from None\n\n    # The prefetched logs arrive oldest first",
+      "new": "    except OrderNotFoundError:\n        return HttpResponse(\"Order not found.\", status=403)\n\n    # The prefetched logs arrive oldest first",
+      "note": "a foreign or missing order answers 403 with a body instead of a plain 404"
+    },
+    {
+      "id": "57-16",
+      "file": "apps/orders/services.py",
+      "old": "        Order.objects.filter(user=user, checkout_group=group)",
+      "new": "        Order.objects.filter(checkout_group=group)",
+      "note": "the shared order lookup drops the owner filter, which leaks four routes"
+    },
+    {
+      "id": "57-17",
+      "file": "apps/orders/services.py",
+      "old": "        Order.objects.filter(user=user, order_number=order_number)",
+      "new": "        Order.objects.filter(order_number=order_number)",
+      "note": "the payment lookup trusts the order number alone"
+    },
+    {
+      "id": "57-18",
+      "file": "apps/orders/services.py",
+      "old": "        Order.objects.filter(user=user, order_number=order_number)",
+      "new": "        Order.objects.filter(user=user, order_number__iexact=order_number)",
+      "note": "the order number match becomes case-insensitive"
+    },
+    {
+      "id": "57-19",
+      "file": "apps/accounts/services.py",
+      "old": "        return Address.objects.get(user=user, pk=pk)",
+      "new": "        return Address.objects.get(pk=pk)",
+      "note": "the address lookup drops the owner filter"
+    },
+    {
+      "id": "57-20",
+      "file": "apps/accounts/address_views.py",
+      "old": "    if not address.is_active:\n        raise Http404(\"Address not found.\")",
+      "new": "    if False:\n        raise Http404(\"Address not found.\")",
+      "note": "an archived address stays readable"
+    },
+    {
+      "id": "57-21",
+      "file": "apps/accounts/address_views.py",
+      "old": "@login_required(login_url=LOGIN_URL)\n@require_POST\ndef address_archive",
+      "new": "@login_required(login_url=LOGIN_URL)\ndef address_archive",
+      "note": "a state-changing route answers a GET and archives on it"
+    },
+    {
+      "id": "57-22",
+      "file": "apps/accounts/address_views.py",
+      "old": "@login_required(login_url=LOGIN_URL)\n@require_POST\ndef address_set_default",
+      "new": "@login_required(login_url=LOGIN_URL)\ndef address_set_default",
+      "note": "the set-default action answers a GET"
+    },
+    {
+      "id": "57-23",
+      "file": "apps/payments/views.py",
+      "old": "@csrf_exempt\n@require_POST\ndef payment_webhook",
+      "new": "@require_POST\ndef payment_webhook",
+      "note": "the payment webhook loses its CSRF exemption and starts refusing providers"
+    },
+    {
+      "id": "57-24",
+      "file": "apps/payments/views.py",
+      "old": "@login_required(login_url=LOGIN_URL)\n@require_POST\n@never_cache\ndef payment_start",
+      "new": "@login_required(login_url=LOGIN_URL)\n@csrf_exempt\n@require_POST\n@never_cache\ndef payment_start",
+      "note": "a customer POST route is made CSRF-exempt"
+    },
+    {
+      "id": "57-25",
+      "file": "apps/payments/views.py",
+      "old": "@login_required(login_url=LOGIN_URL)\n@require_POST\n@never_cache\ndef payment_start",
+      "new": "@login_required(login_url=LOGIN_URL)\n@never_cache\ndef payment_start",
+      "note": "the payment start action answers a GET"
+    },
+    {
+      "id": "57-26",
+      "file": "apps/payments/views.py",
+      "old": "@require_GET\n@never_cache\ndef payment_status",
+      "new": "@require_POST\n@never_cache\ndef payment_status",
+      "note": "the status fragment only answers a POST, so the return page cannot poll"
+    },
+    {
+      "id": "57-27",
+      "file": "apps/payments/views.py",
+      "old": "        return get_user_order_by_number(_current_user(request), order_number)",
+      "new": "        return get_user_order_by_number(_current_user(request), order_number.strip())",
+      "note": "the order number is trimmed, so a number with a space matches its own order"
+    }
+  ]
+}
