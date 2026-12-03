@@ -18,8 +18,18 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from apps.accounts.models import OtpChallenge
+from apps.accounts.sms_budget import (
+    BLOCKED_CEILING,
+    BLOCKED_EMAIL_CAP,
+    BLOCKED_PAUSED,
+    BLOCKED_PHONE_CAP,
+    budget_refusal,
+    check_ceiling_alerts,
+)
+from apps.accounts.verify_lock import is_locked, lock_after_wrong_code
 from apps.core.phone import normalise_phone
 from apps.notifications.delivery import deliver
 from apps.notifications.models import NotificationLog
@@ -43,12 +53,28 @@ REASON_NO_CHALLENGE = "no_challenge"
 REASON_EXPIRED = "expired"
 REASON_TOO_MANY_ATTEMPTS = "too_many_attempts"
 REASON_WRONG_CODE = "wrong_code"
+# Ten wrong codes in an hour stop every check for this phone for 30 minutes.
+REASON_LOCKED = "locked"
 
 # Reasons returned by request_code when no message was sent.
 REASON_TOO_SOON = "too_soon"
 REASON_TOO_MANY_REQUESTS = "too_many_requests"
 # The SMS provider refused the code, so nothing reached the phone (D89).
 REASON_SEND_FAILED = "send_failed"
+# The owner paused codes, or the day's shop-wide ceiling is reached (D102).
+REASON_PAUSED = "paused"
+# This phone has used its eight codes for the day (D102).
+REASON_DAILY_CAP = "daily_cap"
+# This phone has used its six email codes for the day (D102).
+REASON_EMAIL_CAP = "email_cap"
+
+# The budget reason -> the reason this module returns.
+_BUDGET_REASONS = {
+    BLOCKED_PAUSED: REASON_PAUSED,
+    BLOCKED_CEILING: REASON_PAUSED,
+    BLOCKED_PHONE_CAP: REASON_DAILY_CAP,
+    BLOCKED_EMAIL_CAP: REASON_EMAIL_CAP,
+}
 
 
 @dataclass(frozen=True)
@@ -82,10 +108,25 @@ def generate_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
+# The salt that derives the code key from SECRET_KEY. It is its own value, so
+# the key that protects the codes is not the key that signs a session or a
+# password-reset token: one value leaking says nothing about the other.
+CODE_KEY_SALT = "badshah.otp.code-key"
+
+
+def _code_key() -> bytes:
+    """The key for every code HMAC: SECRET_KEY run through its own salt.
+
+    ``salted_hmac`` is Django's key derivation: it mixes the salt, the secret
+    and the value into a fresh HMAC, so a different salt gives a different key.
+    """
+    return salted_hmac(CODE_KEY_SALT, settings.SECRET_KEY).digest()
+
+
 def _code_hmac(phone: str, purpose: str, code: str) -> str:
-    """HMAC-SHA256 hex digest of the three values, keyed with SECRET_KEY."""
+    """HMAC-SHA256 hex digest of the three values, keyed with the code key."""
     message = f"{phone}:{purpose}:{code}".encode()
-    return hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()
+    return hmac.new(_code_key(), message, hashlib.sha256).hexdigest()
 
 
 def lock_phone_for_otp(phone: str) -> None:
@@ -108,6 +149,7 @@ def request_code(
     *,
     purpose: str = OtpChallenge.Purpose.LOGIN,
     send: Callable[[str], None] | None = None,
+    channel: str = OtpChallenge.Channel.SMS,
 ) -> OtpRequestResult:
     """Create a challenge and deliver one code, or refuse without sending.
 
@@ -123,6 +165,16 @@ def request_code(
         # Hold the phone lock before the resend check, so two requests at the
         # same moment cannot both read "no recent challenge" and both send.
         lock_phone_for_otp(normalised)
+        # The daily budgets come before every other check: a paused shop answers
+        # nothing at all, and a phone that is out of codes for the day does not
+        # even reach the "too soon" answer (D102).
+        blocked = budget_refusal(normalised, channel=channel, now=now)
+        if blocked:
+            return OtpRequestResult(
+                phone=normalised,
+                sent=False,
+                reason=_BUDGET_REASONS.get(blocked, REASON_PAUSED),
+            )
         latest = (
             OtpChallenge.objects.filter(phone=normalised, purpose=purpose)
             .order_by("-created_at", "-pk")
@@ -162,6 +214,7 @@ def request_code(
         challenge = OtpChallenge.objects.create(
             phone=normalised,
             purpose=purpose,
+            channel=channel,
             code_hmac=_code_hmac(normalised, purpose, code),
             created_at=now,
             expires_at=now + CODE_VALIDITY,
@@ -193,6 +246,9 @@ def request_code(
                 sent=False,
                 reason=REASON_SEND_FAILED,
             )
+    # The code really went out, so it counts: tell the owner when the shop is
+    # near or at its daily ceiling (D102). This never raises.
+    check_ceiling_alerts(now=now)
     return OtpRequestResult(phone=normalised, sent=True, reason=REASON_OK)
 
 
@@ -216,6 +272,10 @@ def verify_code(
         # same phone, so a code cannot be checked against a challenge that a
         # concurrent request has just replaced.
         lock_phone_for_otp(normalised)
+        # Ten wrong codes in the last hour refuse every check for this phone,
+        # with the same answer a wrong code gets (D102).
+        if is_locked(normalised, now=now):
+            return OtpVerifyResult(phone=None, reason=REASON_LOCKED)
         challenge = (
             OtpChallenge.objects.select_for_update()
             .filter(
@@ -246,6 +306,10 @@ def verify_code(
                 challenge.consumed_at = now
                 fields.append("consumed_at")
             challenge.save(update_fields=fields)
+            # Count this wrong code across the hour's challenges; the tenth one
+            # starts the lock (D102). The lock row is written inside this same
+            # transaction, so a rollback takes it with the attempt.
+            lock_after_wrong_code(normalised, now=now)
             return OtpVerifyResult(phone=None, reason=REASON_WRONG_CODE)
 
         # One correct code closes every other unused challenge for this phone,

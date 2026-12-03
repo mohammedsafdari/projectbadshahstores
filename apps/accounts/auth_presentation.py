@@ -9,6 +9,7 @@ from __future__ import annotations
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.verification_presentation import CODE_LABEL
+from apps.core.services import get_shop_settings
 
 LOGIN_TITLE = _("Log in")
 LOGIN_HEADING = _("Log in")
@@ -92,6 +93,63 @@ SET_PASSWORD_LINK = _("Set a password")
 CHANGE_PASSWORD_LINK = _("Change password")
 ADD_EMAIL_LINK = _("Add an email address")
 CHANGE_EMAIL_LINK = _("Change email address")
+
+# The password rule of Slice 58 (D102). Django's own messages keep their own
+# words; these three are the shop's additions.
+PASSWORD_CONTAINS_PHONE_MESSAGE = _("The password must not contain your phone number.")
+PASSWORD_CONTAINS_EMAIL_MESSAGE = _("The password must not contain your email address.")
+PASSWORD_CONTAINS_SHOP_NAME_MESSAGE = _("The password must not contain the shop's name.")
+PASSWORD_HELP_TEXT = _(
+    "At least 10 characters, and not your phone number, your email address or the shop's name."
+)
+
+# Codes can be paused by the owner or stopped by the day's ceiling (D102).
+CODES_PAUSED_TEMPLATE = _(
+    "Codes are paused right now. Please try again later, or call the shop{contact}."
+)
+
+# "Sign out everywhere": one button on the account page (D102).
+SIGN_OUT_EVERYWHERE_LINK = _("Sign out of all other devices")
+SIGN_OUT_EVERYWHERE_HELP = _(
+    "This signs out every other device. The device you are using stays signed in."
+)
+SIGNED_OUT_EVERYWHERE_MESSAGE = _("Every other device is signed out.")
+
+# The short "confirm it is you" page before a sensitive change (D102).
+STEP_UP_TITLE = _("Confirm it is you")
+STEP_UP_HEADING = _("Confirm it is you")
+STEP_UP_HELP = _(
+    "For your safety, we ask for a code before a change like this. "
+    "We will send it to your mobile number."
+)
+STEP_UP_SEND_BUTTON = _("Send me a code")
+STEP_UP_CONFIRM_BUTTON = _("Confirm")
+STEP_UP_SENT_MESSAGE = _("We sent a code to your mobile number. It is valid for 5 minutes.")
+STEP_UP_ERROR_MESSAGE = _("That code did not work. Please try again.")
+STEP_UP_NEED_CODE_MESSAGE = _("Ask for a code first.")
+
+# The dormant-account check at sign-in (D102).
+DORMANT_TITLE = _("One more step")
+DORMANT_HEADING = _("Confirm your email address")
+DORMANT_HELP = _(
+    "This account has not been used for a long time, so we sent a code to its email address."
+)
+DORMANT_SEND_BUTTON = _("Send me a code")
+DORMANT_CONFIRM_BUTTON = _("Confirm and sign in")
+DORMANT_SENT_MESSAGE = _("We sent a code to the email address on your account.")
+DORMANT_ERROR_MESSAGE = _("That code did not work. Please try again.")
+DORMANT_NO_ACCOUNT_MESSAGE = _("Please log in again.")
+
+
+def codes_paused_message() -> str:
+    """The one neutral sentence for a paused or exhausted code budget.
+
+    The shop's own phone number is added when the owner has set one, so a
+    customer has a way forward; nothing else about the request is said.
+    """
+    phone = (get_shop_settings().phone or "").strip()
+    contact = f" on {phone}" if phone else ""
+    return str(CODES_PAUSED_TEMPLATE).format(contact=contact)
 
 
 def auth_text() -> dict[str, str]:

@@ -42,5 +42,12 @@
     <li><a data-account-link data-link-kind="password" class="text-brand-600 hover:text-brand-700" href="{{ password_url }}">{{ password_link }}</a></li>
     <li><a data-account-link data-link-kind="email" class="text-brand-600 hover:text-brand-700" href="{{ email_url }}">{{ email_link }}</a></li>
   </ul>
+
+  {# One button signs out every other device; this device stays signed in (D102). #}
+  <form method="post" action="{{ sign_out_everywhere_url }}" data-sign-out-everywhere class="mt-6">
+    {% csrf_token %}
+    <p class="text-sm text-gray-600">{{ sign_out_everywhere_help }}</p>
+    <button type="submit" class="mt-2 rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{{ sign_out_everywhere_label }}</button>
+  </form>
 </div>
 {% endblock content %}

@@ -360,6 +360,25 @@ Never run `docker volume prune`, `docker compose down -v` or any command with
 copy of its orders. The backups are the second copy, and they are a day old at
 best.
 
+## 12. Customers get "codes are paused"
+
+A code is a paid SMS. The shop sends at most 300 codes in any 24 hours and one
+phone may receive at most 8; when the shop's number is reached, or when the
+pause switch is on, every request for a code answers "codes are paused, try
+again later or call the shop". A password login and every order still work, and
+an order's own SMS notice is never blocked by this number.
+
+You change both numbers, and the switch, in the shop settings in `/admin/`,
+on the same page as the shop's name and phone number. Turn the switch on when
+you do not want any code sent — for example while you are testing, or if the
+SMS provider bills you wrongly. Turn it off again when the account is sorted.
+Every change is in the audit log like the other settings.
+
+At 80% and at 100% of the 300 the shop sends you one email that day, to the
+shop's email address. If no shop email is set, the email goes to the addresses
+in `ADMINS` in the settings. The email names the day's count; the numbers are
+also in the security log line that starts `event=otp_ceiling`.
+
 ## Before launch
 
 The server checklist — the certificate, the firewall, the first backup, the

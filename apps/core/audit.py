@@ -144,6 +144,11 @@ AUDITED_SHOP_SETTINGS_FIELDS: tuple[str, ...] = (
     "order_number_prefix",
     "invoice_number_prefix",
     "is_published",
+    # The SMS budgets and the pause switch are audited like every other setting: a
+    # change here decides whether a customer can log in (D102).
+    "otp_phone_daily_cap",
+    "otp_shop_daily_ceiling",
+    "otp_codes_paused",
 )
 
 SHOP_SETTINGS_UPDATE_ACTION = "SHOP_SETTINGS_UPDATE"

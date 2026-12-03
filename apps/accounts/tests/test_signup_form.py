@@ -92,7 +92,9 @@ def test_short_password_is_refused() -> None:
 
 
 def test_common_password_is_refused() -> None:
-    form = SignupForm(_data(password1="password", password2="password"))
+    # "qwertyuiop" is on Django's common list and is ten characters, so this
+    # proves the common-password rule and not the new length rule (D102).
+    form = SignupForm(_data(password1="qwertyuiop", password2="qwertyuiop"))
 
     assert not form.is_valid()
     assert "too common" in form.errors["password1"][0]

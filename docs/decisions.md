@@ -1309,3 +1309,76 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
   added without its entry fails on the next run.
 - **Not changed:** no model, no migration, no setting, no dependency; the shop's behaviour is exactly as
   it was, and `docs/security_audit.md` records the twelve plan gaps and where each one is closed.
+
+## D102. Customer login, OTP, sessions and account protection (Slice 58)
+
+- **Decision:** (2 December 2026) The customer side of login is hard to abuse and hard to take over, without
+  making it harder for a real customer on a mid-range phone. Four risks drove the slice: SMS cost abuse,
+  account takeover from a stolen session or a recycled number, guessing of codes and passwords, and silent
+  changes to the things that control an account.
+- **The two SMS budgets.** A phone may receive 8 codes in any rolling 24 hours (on top of the 5 an hour and
+  the 30 seconds apart that already existed), and the whole shop may send 300. Both are counted from the
+  `OtpChallenge` rows that were really sent, so a restart, a cache flush or a second worker cannot reset
+  them, and a code the provider refused is deleted and never counted. Both numbers and a pause switch are
+  fields on `ShopSettings`, so the owner edits them in the same place as every other setting and every
+  change is audited like the rest. When the switch is on or the ceiling is reached, a code request answers
+  one neutral sentence with the shop's phone number, and a password login still works. At 80% and at 100%
+  of the ceiling the owner gets one email each per day (the shop's email, else `ADMINS`) and one security
+  line. An order notice is never blocked: it follows a real order and never passes through the OTP path.
+- **The per-address email cap.** Email codes are capped at 6 per address in 24 hours, so a reset by email
+  cannot be used to send mail without end. `OtpChallenge.channel` is what makes that count exact.
+- **The security log.** One logger, `badshah.security`, and one function, `apps.core.security_log.
+  log_security_event(event, **fields)`, write `event=<name> user=<id or ->` followed by short
+  `key=value` fields. A field whose name looks like a phone, an email, an address, a code, a token or a
+  password is refused: it raises in the test run and is dropped in production. No row is written; Slice 63
+  adds storage and alerts. The events used here are the OTP ceiling warning and reached, the phone cap hit,
+  the verify lock, a password change and reset, an email change, sign-out-everywhere, step-up passed and
+  failed, and a dormant-account sign-in.
+- **The verify lock.** Ten wrong codes for one phone within an hour, counted in the database across the
+  hour's challenges, refuse every code check for that phone for thirty minutes, with the same answer a
+  wrong code gets. The lock is a `PhoneVerifyLock` row, so a restart cannot clear it.
+- **No enumeration.** Login, forgot-password, reset, the OTP request and the OTP check answer a known and
+  an unknown identifier with the same status and the same words, and the two answers are compared in
+  `apps/accounts/tests/test_enumeration.py`. Sign-up still says that a phone or email is already registered,
+  because a customer needs to know why the form failed; that is an accepted finding, kept behind its own
+  per-IP limit, and it is the one deliberate exception.
+- **The password rule.** Ten characters for every new password, plus one shop validator that refuses the
+  phone digits, the email name (with or without its dots) and the shop's name (with or without spaces). An
+  existing shorter password still logs in: no stored hash is touched.
+- **The session lifetime.** 30 days without use (sliding, refreshed at most once an hour) and 90 days at
+  most from the sign-in, both stamped in the session. `SESSION_COOKIE_AGE` is 30 days and
+  `CustomerSessionLifetimeMiddleware` checks both limits on every shop request, signing the customer out
+  and sending them to the login with `next`. The staff area is skipped by path: `staffsessionid` and the
+  30-minute and 12-hour rules are Slice 59.
+- **Sign out everywhere.** `User.session_epoch` is part of the session hash, so one counter bump ends every
+  other session at once; the session that bumped it is re-hashed and stays signed in. A password change and
+  a completed reset bump it too. One button on the account page does it.
+- **Step-up.** Setting a first password, changing the password and adding or changing the email need a
+  proof from the last fifteen minutes: the password typed at sign-in, or a code to the phone on one short
+  confirm page that returns to the page the customer wanted. A stolen session that never signed in cannot
+  pass it. Address changes need no step-up, because an address controls no account.
+- **A notice after every change.** A password change, a reset, an email change, sign-out-everywhere and a
+  dormant sign-in send one short email to the verified address (the old address too when the email changed),
+  or, only when no verified address exists, one SMS capped at 3 a phone a day. The text names what changed
+  and the shop's phone number, never a link and never a code. A real SMS notice needs a DLT template, which
+  is an owner task at the MSG91 step and is recorded in `docs/open_questions.md`.
+- **Recycled phone numbers (residual risk).** A sign-in after 180 days of silence is told to the verified
+  email and, when a verified email exists, needs a code sent to it first. With no verified email there is
+  nothing to prove, so the sign-in works as it did before; the leftover risk is that a number that moved to
+  another person still opens the old account. Nothing else is promised about recycled numbers, and D71 still
+  takes over an unverified account on an OTP login.
+- **The new per-IP limits.** `account_reset_password` (reset-password), `account_verify` (otp-verify),
+  `account_verify_phone` and `account_verify_email` (verify-contact), `account_email` (account-email),
+  `account_password` (account-password), and the new `account_step_up` (step-up) each allow 30 tries an hour
+  per address, in the same cache, failing open. The inventory and `docs/security_audit.md` name them.
+- **What Slice 58 checked and did not change.** Codes and challenges are compared with
+  `hmac.compare_digest` and closed after one use; every `next` is checked (`_allowed_next`, `safe_next_url`);
+  the session key is renewed by `login()` and `logout()` and re-hashed by `update_session_auth_hash`; no
+  phone, email, code or token reaches a log, a message or the send log; the console SMS backend still
+  refuses to run with `DEBUG` off; and the code HMAC is keyed with a key derived from `SECRET_KEY`
+  through its own salt (`badshah.otp.code-key`), so the codes' key is not the session-signing key.
+- **Why:** the plan's gaps 2 and 3 were the missing SMS budget and the missing security trail, and the
+  customer side had no lock, no session caps, no step-up and no notice. The suite covers each of them, and
+  the numbers above are the defaults until the owner changes a shop setting.
+- **Not changed:** no new dependency; the staff login, the staff session and the checkout flow are
+  untouched, except that a code request can now answer "paused".

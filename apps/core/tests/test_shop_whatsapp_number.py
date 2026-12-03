@@ -64,6 +64,10 @@ def _change_data(row: ShopSettings, **overrides: Any) -> dict[str, Any]:
         "order_number_prefix": row.order_number_prefix,
         "invoice_number_prefix": row.invoice_number_prefix,
         "is_published": "on" if row.is_published else "",
+        # The two code budgets and the pause switch (D102).
+        "otp_phone_daily_cap": str(row.otp_phone_daily_cap),
+        "otp_shop_daily_ceiling": str(row.otp_shop_daily_ceiling),
+        "otp_codes_paused": "on" if row.otp_codes_paused else "",
     }
     data.update(overrides)
     return data

@@ -175,6 +175,20 @@ class ShopSettings(TimeStampedModel):
     order_number_prefix = models.CharField(max_length=20, blank=True, default="")
     invoice_number_prefix = models.CharField(max_length=20, blank=True, default="")
     is_published = models.BooleanField(default=False)
+    # The two SMS budgets and the pause switch (D102). Both counts are read
+    # from the OtpChallenge rows that were really sent, so a restart cannot
+    # reset them; these numbers only say where the line is.
+    otp_phone_daily_cap = models.PositiveSmallIntegerField(
+        default=8,
+        help_text="Code requests allowed for one phone in 24 hours.",
+    )
+    otp_shop_daily_ceiling = models.PositiveIntegerField(
+        default=300,
+        help_text="Code requests allowed for the whole shop in 24 hours.",
+    )
+    # The owner's stop switch: no code is sent while this is on, but a
+    # password login still works.
+    otp_codes_paused = models.BooleanField(default=False)
 
     class Meta:
         verbose_name_plural = "shop settings"
@@ -224,6 +238,16 @@ class ShopSettings(TimeStampedModel):
             models.CheckConstraint(
                 condition=models.Q(online_stock_buffer__gte=0),
                 name="core_shopsettings_online_stock_buffer_gte_0",
+            ),
+            # A budget of zero would stop every code, which is what the pause
+            # switch is for, so both numbers must be at least one.
+            models.CheckConstraint(
+                condition=models.Q(otp_phone_daily_cap__gte=1),
+                name="core_shopsettings_otp_phone_daily_cap_gte_1",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(otp_shop_daily_ceiling__gte=1),
+                name="core_shopsettings_otp_shop_daily_ceiling_gte_1",
             ),
         ]
 

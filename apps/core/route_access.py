@@ -16,7 +16,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from apps.accounts.capabilities import Capability
-from apps.core.ratelimit import SCOPE_LOGIN, SCOPE_OTP, SCOPE_SIGNUP
+from apps.core.ratelimit import (
+    SCOPE_ACCOUNT_EMAIL,
+    SCOPE_ACCOUNT_PASSWORD,
+    SCOPE_LOGIN,
+    SCOPE_OTP,
+    SCOPE_RESET,
+    SCOPE_SIGNUP,
+    SCOPE_STEP_UP,
+    SCOPE_VERIFY,
+    SCOPE_VERIFY_CONTACT,
+)
 
 # The seven access classes. A guest may open a PUBLIC route; everything else
 # needs a sign-in, a capability or a provider signature.
@@ -40,7 +50,19 @@ ADMIN_KEY = "admin:"
 
 # The rate-limit scopes that exist in ``apps/core/ratelimit.py``. A scope named
 # here but not defined there would be a silent "no limit", so a test checks it.
-LIMIT_SCOPES = frozenset({SCOPE_OTP, SCOPE_SIGNUP, SCOPE_LOGIN})
+LIMIT_SCOPES = frozenset(
+    {
+        SCOPE_OTP,
+        SCOPE_SIGNUP,
+        SCOPE_LOGIN,
+        SCOPE_RESET,
+        SCOPE_VERIFY,
+        SCOPE_VERIFY_CONTACT,
+        SCOPE_ACCOUNT_PASSWORD,
+        SCOPE_ACCOUNT_EMAIL,
+        SCOPE_STEP_UP,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -127,16 +149,30 @@ ROUTES: dict[str, RouteAccess] = {
     "account_forgot_password": _public_form(limits=(SCOPE_OTP,)),
     # The reset form writes a password; an unknown phone and a known one get
     # the same answer (D73).
-    "account_reset_password": _public_form(),
+    "account_reset_password": _public_form(limits=(SCOPE_RESET,)),
     # The code form logs the customer in, so it writes the session.
-    "account_verify": _public_form(),
+    "account_verify": _public_form(limits=(SCOPE_VERIFY,)),
+    # A dormant account proves its email here before the login finishes (D102).
+    "account_dormant": _public_form(limits=(SCOPE_VERIFY, SCOPE_OTP)),
     "account_logout": RouteAccess(PUBLIC, writes_on=("POST",), accepts_get=False),
     # -- apps/accounts/urls.py: the signed-in pages -------------------------
     "account_home": RouteAccess(CUSTOMER),
-    "account_password": RouteAccess(CUSTOMER, writes_on=("POST",)),
-    "account_email": RouteAccess(CUSTOMER, writes_on=("POST",)),
-    "account_verify_phone": RouteAccess(CUSTOMER, writes_on=("POST",), limits=(SCOPE_OTP,)),
-    "account_verify_email": RouteAccess(CUSTOMER, writes_on=("POST",), limits=(SCOPE_OTP,)),
+    "account_password": RouteAccess(
+        CUSTOMER, writes_on=("POST",), limits=(SCOPE_ACCOUNT_PASSWORD,)
+    ),
+    "account_email": RouteAccess(CUSTOMER, writes_on=("POST",), limits=(SCOPE_ACCOUNT_EMAIL,)),
+    # The "confirm it is you" page sends a code and then a proof (D102).
+    "account_step_up": RouteAccess(
+        CUSTOMER, writes_on=("POST",), limits=(SCOPE_STEP_UP, SCOPE_OTP)
+    ),
+    # One POST signs out every other session (D102).
+    "account_sign_out_everywhere": RouteAccess(CUSTOMER, writes_on=("POST",), accepts_get=False),
+    "account_verify_phone": RouteAccess(
+        CUSTOMER, writes_on=("POST",), limits=(SCOPE_OTP, SCOPE_VERIFY_CONTACT)
+    ),
+    "account_verify_email": RouteAccess(
+        CUSTOMER, writes_on=("POST",), limits=(SCOPE_OTP, SCOPE_VERIFY_CONTACT)
+    ),
     "address_list": RouteAccess(CUSTOMER),
     "address_add": RouteAccess(CUSTOMER, writes_on=("POST",)),
     "address_edit": RouteAccess(CUSTOMER_OBJECT, writes_on=("POST",)),

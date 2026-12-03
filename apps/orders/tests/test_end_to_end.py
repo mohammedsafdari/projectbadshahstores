@@ -54,7 +54,7 @@ PASSWORD = "StrongPass1"
 OLD_PASSWORD = "OldPass123"
 NEW_PASSWORD = "NewPass456"
 STAFF_PASSWORD = "StaffPass1"
-SQUATTER_PASSWORD = "Squatter1"
+SQUATTER_PASSWORD = "Squatter-42"
 
 
 @pytest.fixture(autouse=True)

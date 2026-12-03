@@ -201,8 +201,8 @@ def test_the_access_class_counts_are_pinned() -> None:
     counts = Counter(entry.access for entry in ROUTES.values())
 
     assert counts == {
-        PUBLIC: 24,
-        CUSTOMER: 9,
+        PUBLIC: 25,
+        CUSTOMER: 11,
         CUSTOMER_OBJECT: 10,
         STAFF: 32,
         ADMIN: 1,
@@ -212,7 +212,7 @@ def test_the_access_class_counts_are_pinned() -> None:
 
 
 def test_the_state_changing_routes_are_pinned() -> None:
-    assert sum(1 for entry in ROUTES.values() if entry.changes_state) == 33
+    assert sum(1 for entry in ROUTES.values() if entry.changes_state) == 36
 
 
 @pytest.mark.parametrize("key", ALL_KEYS)
@@ -386,8 +386,14 @@ def test_the_rate_limited_routes_are_the_ones_the_plan_names() -> None:
         "account_login",
         "account_signup",
         "account_forgot_password",
+        "account_reset_password",
+        "account_verify",
+        "account_dormant",
         "account_verify_phone",
         "account_verify_email",
+        "account_password",
+        "account_email",
+        "account_step_up",
     }
 
 

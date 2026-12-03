@@ -231,6 +231,7 @@ Phase 8 is the security phase (D100): `docs/security_plan.md` is the plan, its s
 - Staff and shop sessions are separate cookies (D99); staff rights come from the owner-editable capability matrix (D75); `AuditLog` writes one row per change (D44); the stock ledger is append-only.
 - Sentry runs with `send_default_pii=False`; photo uploads are checked for extension, size and content; backups are encrypted with `age` and a restore test exists (D96, D97).
 - **The route inventory** is `apps/core/route_access.py`: one entry per URL with its access class, whether it can write, its rate-limit scope and its CSRF state (D101). A route with no entry fails the suite, and `docs/security_audit.md` is the same list as a document, with the findings and the status of every gap in `docs/security_plan.md`.
+- **The security log** is one logger, `badshah.security`, written only through `apps.core.security_log.log_security_event`, which refuses any field named like a phone, an email, an address, a code, a token or a password (D102); it writes one line per event and no database row, and Slice 63 adds the storage and the alerts.
 
 ## 10. Open items
 

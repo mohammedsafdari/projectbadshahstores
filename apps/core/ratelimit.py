@@ -32,6 +32,20 @@ SCOPE_SIGNUP = "signup"
 # throttle in ``apps.accounts.passwords`` already uses.
 SCOPE_LOGIN = "password-login"
 
+# The customer pages that had no limit of their own before Slice 58 (D102).
+# One scope per route family, so a customer who mistypes a reset code cannot
+# use up the allowance for changing a password.
+SCOPE_RESET = "reset-password"
+SCOPE_VERIFY = "otp-verify"
+SCOPE_VERIFY_CONTACT = "verify-contact"
+SCOPE_ACCOUNT_PASSWORD = "account-password"  # noqa: S105 - a scope name, not a password
+SCOPE_ACCOUNT_EMAIL = "account-email"
+SCOPE_STEP_UP = "step-up"
+
+# Thirty tries an hour on each of those pages: far above a real customer's
+# worst day, far below a useful guessing rate.
+ACCOUNT_TRIES_PER_HOUR = 30
+
 # One hour: the key expires by itself at the end of its own window.
 WINDOW_SECONDS = 3600
 

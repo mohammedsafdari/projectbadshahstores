@@ -40,7 +40,14 @@ from apps.accounts.verification_presentation import (
     mask_phone,
     verification_text,
 )
-from apps.core.ratelimit import OTP_REQUESTS_PER_HOUR, SCOPE_OTP, is_limited, record
+from apps.core.ratelimit import (
+    ACCOUNT_TRIES_PER_HOUR,
+    OTP_REQUESTS_PER_HOUR,
+    SCOPE_OTP,
+    SCOPE_VERIFY_CONTACT,
+    is_limited,
+    record,
+)
 
 LOGIN_URL = reverse_lazy("account_login")
 
@@ -78,6 +85,11 @@ def _verification_page(request: HttpRequest, *, is_email: bool) -> HttpResponse:
     # A verified page and the no-email page have no form, so a posted action
     # there changes nothing and the page is shown again.
     if request.method == "POST" and not verified and not no_email:
+        if is_limited(request, SCOPE_VERIFY_CONTACT, ACCOUNT_TRIES_PER_HOUR):
+            # One address may not hammer the two verification forms (D102).
+            messages.error(request, IP_LIMITED_MESSAGE)
+            return redirect(page_name)
+        record(request, SCOPE_VERIFY_CONTACT)
         action = request.POST.get(ACTION_FIELD)
         if action == SEND_ACTION:
             if is_limited(request, SCOPE_OTP, OTP_REQUESTS_PER_HOUR):

@@ -29,6 +29,9 @@ class NotificationLog(TimeStampedModel):
         STAFF = "STAFF", "Staff message"
         CREDIT_REMINDER = "CREDIT_REMINDER", "Credit reminder"
         EMAIL_CODE = "EMAIL_CODE", "Email code"
+        # A short notice after an account change, such as a new password or an
+        # email change (D102). It is not an order message, so it is never retried.
+        ACCOUNT = "ACCOUNT", "Account notice"
 
     class Status(models.TextChoices):
         SENT = "SENT", "Sent"

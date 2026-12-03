@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from django.core.cache import cache
 from django.test import Client
@@ -18,6 +20,7 @@ from apps.accounts.passwords import (
     login_locked,
     record_login_failure,
 )
+from apps.accounts.step_up import SESSION_STEP_UP_AT, SESSION_STEP_UP_USER
 
 pytestmark = pytest.mark.django_db
 
@@ -39,8 +42,17 @@ def _customer(*, password: str | None = OLD_PASSWORD) -> User:
 
 
 def _logged_in(user: User) -> Client:
+    """A signed-in client that has also proved itself, as a real login does.
+
+    ``force_login`` skips the login view, so the step-up proof a real sign-in
+    records is put in the session here (D102).
+    """
     client = Client()
     client.force_login(user)
+    session = client.session
+    session[SESSION_STEP_UP_AT] = time.time()
+    session[SESSION_STEP_UP_USER] = user.pk
+    session.save()
     return client
 
 

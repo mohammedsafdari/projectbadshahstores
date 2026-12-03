@@ -1,0 +1,332 @@
+{
+  "tests": [
+    "apps/accounts/tests/test_sms_budget.py",
+    "apps/accounts/tests/test_verify_lock.py",
+    "apps/accounts/tests/test_enumeration.py",
+    "apps/accounts/tests/test_password_rule.py",
+    "apps/accounts/tests/test_session_lifetime.py",
+    "apps/accounts/tests/test_sign_out_everywhere.py",
+    "apps/accounts/tests/test_step_up.py",
+    "apps/accounts/tests/test_account_change_notices.py",
+    "apps/accounts/tests/test_dormant_login.py",
+    "apps/accounts/tests/test_login_limits.py",
+    "apps/core/tests/test_security_log.py"
+  ],
+  "mutations": [
+    {
+      "id": "58-01",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if phone_code_count(phone, now=moment) >= row.otp_phone_daily_cap:",
+      "new": "    if False:",
+      "note": "the per-phone daily cap is never enforced"
+    },
+    {
+      "id": "58-02",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if phone_code_count(phone, now=moment) >= row.otp_phone_daily_cap:",
+      "new": "    if phone_code_count(phone, now=moment) > row.otp_phone_daily_cap:",
+      "note": "the phone cap is off by one, so the ninth code is sent"
+    },
+    {
+      "id": "58-03",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if shop_code_count(now=moment) >= row.otp_shop_daily_ceiling:",
+      "new": "    if False:",
+      "note": "the shop-wide ceiling is never checked"
+    },
+    {
+      "id": "58-04",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if shop_code_count(now=moment) >= row.otp_shop_daily_ceiling:\n        return BLOCKED_CEILING",
+      "new": "    if shop_code_count(now=moment) > row.otp_shop_daily_ceiling:\n        return BLOCKED_CEILING",
+      "note": "the ceiling lets one code past the last allowed one"
+    },
+    {
+      "id": "58-05",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if row.otp_codes_paused:\n        return BLOCKED_PAUSED",
+      "new": "    if False:\n        return BLOCKED_PAUSED",
+      "note": "the pause switch is ignored"
+    },
+    {
+      "id": "58-06",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if _already_alerted_today(event, now=moment):\n        return []",
+      "new": "    if False:\n        return []",
+      "note": "the owner is emailed on every request past the threshold"
+    },
+    {
+      "id": "58-07",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    reached = count >= ceiling",
+      "new": "    reached = True",
+      "note": "the 80% warning is never sent, only the 100% alert"
+    },
+    {
+      "id": "58-08",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "    if row.email:\n        return row.email",
+      "new": "    if False:\n        return row.email",
+      "note": "an owner alert goes to ADMINS even when the shop has an address"
+    },
+    {
+      "id": "58-09",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "        if sent >= EMAIL_CODE_DAILY_CAP:",
+      "new": "        if False:",
+      "note": "the per-address email-code cap is never enforced"
+    },
+    {
+      "id": "58-10",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "BUDGET_WINDOW = timedelta(hours=24)",
+      "new": "BUDGET_WINDOW = timedelta(hours=1)",
+      "note": "both budgets count the last hour instead of the last day"
+    },
+    {
+      "id": "58-11",
+      "file": "apps/accounts/sms_budget.py",
+      "old": "        log_security_event(\n            SECURITY_EVENT_PHONE_CAP,\n            count=phone_code_count(phone, now=moment),\n            cap=row.otp_phone_daily_cap,\n        )",
+      "new": "        pass",
+      "note": "a phone that hits its cap leaves no security line"
+    },
+    {
+      "id": "58-12",
+      "file": "apps/accounts/otp.py",
+      "old": "            channel=channel,",
+      "new": "            channel=OtpChallenge.Channel.SMS,",
+      "note": "every challenge is stored as an SMS code, so the email cap never sees one"
+    },
+    {
+      "id": "58-13",
+      "file": "apps/accounts/otp.py",
+      "old": "        if is_locked(normalised, now=now):",
+      "new": "        if False:",
+      "note": "the verify lock is never read before a code is checked"
+    },
+    {
+      "id": "58-14",
+      "file": "apps/accounts/verify_lock.py",
+      "old": "    if count < MAX_WRONG_CODES:",
+      "new": "    if count <= MAX_WRONG_CODES:",
+      "note": "the lock needs eleven wrong codes instead of ten"
+    },
+    {
+      "id": "58-15",
+      "file": "apps/accounts/verify_lock.py",
+      "old": "        row.locked_until = moment + LOCK_DURATION",
+      "new": "        row.locked_until = moment + timedelta(days=3650)",
+      "note": "a restarted lock lasts ten years"
+    },
+    {
+      "id": "58-16",
+      "file": "apps/accounts/verify_lock.py",
+      "old": "LOCK_DURATION = timedelta(minutes=30)",
+      "new": "LOCK_DURATION = timedelta(seconds=0)",
+      "note": "the lock ends the moment it starts"
+    },
+    {
+      "id": "58-17",
+      "file": "apps/accounts/verify_lock.py",
+      "old": "WRONG_WINDOW = timedelta(hours=1)",
+      "new": "WRONG_WINDOW = timedelta(hours=24)",
+      "note": "wrong codes are counted over a day instead of an hour"
+    },
+    {
+      "id": "58-18",
+      "file": "apps/core/security_log.py",
+      "old": "FORBIDDEN_FIELD_PARTS = (\n    \"phone\",",
+      "new": "FORBIDDEN_FIELD_PARTS = (\n    \"telephone_number\",",
+      "note": "a field named phone is accepted, so a phone number could be printed"
+    },
+    {
+      "id": "58-19",
+      "file": "apps/core/security_log.py",
+      "old": "    return \"pytest\" in sys.modules",
+      "new": "    return False",
+      "note": "a forbidden field is silently dropped in the test run too"
+    },
+    {
+      "id": "58-20",
+      "file": "apps/core/security_log.py",
+      "old": "        text = text.replace(\"\\n\", \" \").replace(\"\\r\", \" \")",
+      "new": "        text = text",
+      "note": "a newline in a value forges a second log line"
+    },
+    {
+      "id": "58-21",
+      "file": "apps/core/security_log.py",
+      "old": "    if not _EVENT_NAME.match(event):",
+      "new": "    if False:",
+      "note": "an invalid event name is written instead of refused"
+    },
+    {
+      "id": "58-22",
+      "file": "apps/core/security_log.py",
+      "old": "        text = str(value)[:MAX_VALUE_LENGTH]",
+      "new": "        text = str(value)",
+      "note": "a long value is printed in full"
+    },
+    {
+      "id": "58-23",
+      "file": "apps/accounts/session_lifetime.py",
+      "old": "    if moment - float(signed_in_at) >= ABSOLUTE_SECONDS:\n        return REASON_ABSOLUTE",
+      "new": "    if False:\n        return REASON_ABSOLUTE",
+      "note": "the ninety-day absolute limit is never enforced"
+    },
+    {
+      "id": "58-24",
+      "file": "apps/accounts/session_lifetime.py",
+      "old": "IDLE_SECONDS = 30 * 24 * 60 * 60",
+      "new": "IDLE_SECONDS = 30",
+      "note": "the idle limit is thirty seconds"
+    },
+    {
+      "id": "58-25",
+      "file": "apps/accounts/session_lifetime.py",
+      "old": "    return request.path_info.startswith(STAFF_PATH_PREFIXES)",
+      "new": "    return False",
+      "note": "the customer lifetime is applied to the staff area too"
+    },
+    {
+      "id": "58-26",
+      "file": "apps/accounts/session_lifetime.py",
+      "old": "    if last_seen_at is not None and moment - float(last_seen_at) < TOUCH_SECONDS:\n        return",
+      "new": "    if False:\n        return",
+      "note": "the idle clock is written on every request instead of once an hour"
+    },
+    {
+      "id": "58-27",
+      "file": "apps/accounts/session_lifetime.py",
+      "old": "                logout(request)",
+      "new": "                pass",
+      "note": "an expired session is never ended"
+    },
+    {
+      "id": "58-28",
+      "file": "apps/accounts/step_up.py",
+      "old": "    if user is None or not user.is_authenticated or user.pk != user_id:\n        return False",
+      "new": "    if False:\n        return False",
+      "note": "a proof made for one account satisfies another"
+    },
+    {
+      "id": "58-29",
+      "file": "apps/accounts/step_up.py",
+      "old": "STEP_UP_SECONDS = 15 * 60",
+      "new": "STEP_UP_SECONDS = 15 * 24 * 60 * 60",
+      "note": "a proof lasts fifteen days instead of fifteen minutes"
+    },
+    {
+      "id": "58-30",
+      "file": "apps/accounts/step_up.py",
+      "old": "    for key in (SESSION_STEP_UP_AT, SESSION_STEP_UP_USER, SESSION_STEP_UP_PHONE):",
+      "new": "    for key in ():",
+      "note": "the proof is never cleared, so a second change needs no fresh one"
+    },
+    {
+      "id": "58-31",
+      "file": "apps/accounts/account_views.py",
+      "old": "            bump_session_epoch(user)",
+      "new": "            pass",
+      "note": "a password change leaves the other sessions signed in"
+    },
+    {
+      "id": "58-32",
+      "file": "apps/accounts/account_security.py",
+      "old": "    update_session_auth_hash(request, user)",
+      "new": "    request.session.flush()",
+      "note": "sign-out-everywhere signs out the current browser too"
+    },
+    {
+      "id": "58-33",
+      "file": "apps/accounts/account_notices.py",
+      "old": "    if user.email and user.email_verified_at is not None:",
+      "new": "    if False:",
+      "note": "a notice never uses the verified email"
+    },
+    {
+      "id": "58-34",
+      "file": "apps/accounts/account_notices.py",
+      "old": "    if old_email and old_email_verified and old_email not in recipients:",
+      "new": "    if False:",
+      "note": "the old address is not told about an email change"
+    },
+    {
+      "id": "58-35",
+      "file": "apps/accounts/account_notices.py",
+      "old": "    if sms_notices_sent(user.phone, now=now) >= SMS_NOTICES_PER_PHONE_PER_DAY:",
+      "new": "    if False:",
+      "note": "the three-a-day SMS notice cap is ignored"
+    },
+    {
+      "id": "58-36",
+      "file": "apps/accounts/dormant.py",
+      "old": "        and user.email_verified_at is not None",
+      "new": "        and True",
+      "note": "an unverified address is treated as a verified one at a dormant sign-in"
+    },
+    {
+      "id": "58-37",
+      "file": "apps/accounts/dormant.py",
+      "old": "DORMANT_AFTER = timedelta(days=DORMANT_DAYS)",
+      "new": "DORMANT_AFTER = timedelta(days=10000)",
+      "note": "no account is ever dormant"
+    },
+    {
+      "id": "58-38",
+      "file": "apps/accounts/dormant.py",
+      "old": "        is_active=True,",
+      "new": "        is_active=False,",
+      "note": "the waiting account is never found, so the check cannot finish"
+    },
+    {
+      "id": "58-39",
+      "file": "apps/accounts/account_views.py",
+      "old": "    if request.method == \"POST\" and is_limited(request, SCOPE_RESET, ACCOUNT_TRIES_PER_HOUR):",
+      "new": "    if False:",
+      "note": "the reset page has no per-address limit"
+    },
+    {
+      "id": "58-40",
+      "file": "apps/accounts/views.py",
+      "old": "    if request.method == \"POST\" and is_limited(request, SCOPE_VERIFY, ACCOUNT_TRIES_PER_HOUR):\n        # One address may not try codes without end (D102).",
+      "new": "    if False:\n        # One address may not try codes without end (D102).",
+      "note": "the code page has no per-address limit"
+    },
+    {
+      "id": "58-41",
+      "file": "badshahstore/settings/base.py",
+      "old": "        \"OPTIONS\": {\"min_length\": 10},",
+      "new": "        \"OPTIONS\": {\"min_length\": 4},",
+      "note": "a new password may be four characters"
+    },
+    {
+      "id": "58-42",
+      "file": "apps/accounts/password_rules.py",
+      "old": "        for fragment in _phone_fragments(user.phone or \"\"):\n            if fragment in password:",
+      "new": "        for fragment in []:\n            if fragment in password:",
+      "note": "the phone-digits rule is removed"
+    },
+    {
+      "id": "58-43",
+      "file": "apps/accounts/password_rules.py",
+      "old": "        if any(fragment in lowered for fragment in _shop_fragments()):",
+      "new": "        if False:",
+      "note": "the shop's name is allowed inside a password"
+    },
+    {
+      "id": "58-44",
+      "file": "apps/accounts/auth_presentation.py",
+      "old": "SIGN_OUT_EVERYWHERE_LINK = _(\"Sign out of all other devices\")",
+      "new": "SIGN_OUT_EVERYWHERE_LINK = _(\"Sign out of this device\")",
+      "note": "the account page calls the wrong button what it does not do"
+    },
+    {
+      "id": "58-45",
+      "file": "apps/accounts/account_notices.py",
+      "old": "    contact = f\"call the shop on {shop_phone}\" if shop_phone else \"call the shop\"",
+      "new": "    contact = \"visit https://badshahstore.example/account\"",
+      "note": "a notice carries a link, which the rule forbids"
+    }
+  ]
+}

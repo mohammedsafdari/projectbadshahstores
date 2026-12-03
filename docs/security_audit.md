@@ -15,7 +15,7 @@ plus Django's own model permissions); `WEBHOOK` is a provider callback; `HEALTH`
 answers a GET with 405; a route that writes on a GET carries its reason in the table and in
 `apps/core/route_access.py`.
 
-## 1. The route table (78 entries)
+## 1. The route table (81 entries)
 
 | Key | Path | Class | Capability | Writes | Rate limit | CSRF-exempt |
 |---|---|---|---|---|---|---|
@@ -36,14 +36,17 @@ answers a GET with 405; a route that writes on a GET carries its reason in the t
 | `account_login` | `/account/login/` | PUBLIC | — | POST (session) | otp, password-login | no |
 | `account_signup` | `/account/signup/` | PUBLIC | — | POST | signup | no |
 | `account_forgot_password` | `/account/forgot-password/` | PUBLIC | — | POST | otp | no |
-| `account_reset_password` | `/account/reset-password/` | PUBLIC | — | POST (password) | — | no |
-| `account_verify` | `/account/verify/` | PUBLIC | — | POST (session) | — | no |
+| `account_reset_password` | `/account/reset-password/` | PUBLIC | — | POST (password) | reset-password | no |
+| `account_verify` | `/account/verify/` | PUBLIC | — | POST (session) | otp-verify | no |
+| `account_dormant` | `/account/wake/` | PUBLIC | — | POST (session) | otp-verify, otp | no |
 | `account_logout` | `/account/logout/` | PUBLIC | — | POST (session) | — | no |
 | `account_home` | `/account/` | CUSTOMER | — | no | — | no |
-| `account_password` | `/account/password/` | CUSTOMER | — | POST (password) | — | no |
-| `account_email` | `/account/email/` | CUSTOMER | — | POST | — | no |
-| `account_verify_phone` | `/account/verify-phone/` | CUSTOMER | — | POST | otp | no |
-| `account_verify_email` | `/account/verify-email/` | CUSTOMER | — | POST | otp | no |
+| `account_password` | `/account/password/` | CUSTOMER | — | POST (password) | account-password | no |
+| `account_email` | `/account/email/` | CUSTOMER | — | POST | account-email | no |
+| `account_step_up` | `/account/confirm/` | CUSTOMER | — | POST | step-up, otp | no |
+| `account_sign_out_everywhere` | `/account/sign-out-everywhere/` | CUSTOMER | — | POST | — | no |
+| `account_verify_phone` | `/account/verify-phone/` | CUSTOMER | — | POST | otp, verify-contact | no |
+| `account_verify_email` | `/account/verify-email/` | CUSTOMER | — | POST | otp, verify-contact | no |
 | `address_list` | `/account/addresses/` | CUSTOMER | — | no | — | no |
 | `address_add` | `/account/addresses/add/` | CUSTOMER | — | POST | — | no |
 | `address_edit` | `/account/addresses/<pk>/edit/` | CUSTOMER_OBJECT | — | POST | — | no |
@@ -98,8 +101,8 @@ answers a GET with 405; a route that writes on a GET carries its reason in the t
 | `reports_cost_prices` | `/staff/reports/cost-prices/` | STAFF | MANAGE_COST_PRICES | POST | — | no |
 | `admin:` | `/admin/` | ADMIN | — | POST | — | no |
 
-**Counts per class:** PUBLIC 24, CUSTOMER 9, CUSTOMER_OBJECT 10, STAFF 32, ADMIN 1, WEBHOOK 1,
-HEALTH 1. Thirty-three routes can write; sixteen of them are POST-only action routes, which the
+**Counts per class:** PUBLIC 25, CUSTOMER 11, CUSTOMER_OBJECT 10, STAFF 32, ADMIN 1, WEBHOOK 1,
+HEALTH 1. Thirty-six routes can write; eighteen of them are POST-only action routes, which the
 tests prove answer a GET with 405.
 
 ## 2. Findings
@@ -157,13 +160,50 @@ Each line is one thing this slice looked for, where it is, and what was done.
 12. **The customer data-access gap in the plan: closed by tests, no product change.** The eleven
     routes above were already right; what was missing was the proof, which now runs forever.
 
+### What Slice 58 found and did (D102)
+
+13. **A paused or exhausted code budget: no such thing existed (fixed).** Every OTP cost money and
+    only a per-IP limit stood in front of it, which many addresses can spread across. There are now
+    two budgets counted in the database (a phone's 8 in 24 hours and the shop's 300), a pause
+    switch, the neutral "codes are paused" answer with the shop's phone number, and one email each
+    at 80% and 100% of the ceiling. An order notice still goes out when the ceiling is reached: it
+    follows a real order and never passes through the OTP path.
+14. **Codes could be guessed without a lock (fixed).** Ten wrong codes for one phone in an hour now
+    refuse every check for that phone for thirty minutes, with the same answer as a wrong code. The
+    count is a database sum across the hour's challenges, and the lock is a database row, so a
+    restart cannot clear either.
+15. **A password could be built from the customer's own details (fixed).** Ten characters are now
+    required for a new password, and the shop's own validator refuses the phone digits, the email
+    name and the shop's name. Existing shorter passwords still log in.
+16. **A stolen session could change the password, the email or set a first password (fixed).** Those
+    three need a proof from the last fifteen minutes: the password typed at sign-in or a code to
+    the phone on the one confirm page. Address changes need no proof but stay behind the owner
+    filter.
+17. **Nothing ended an old session (fixed).** A customer session lasts 30 days without use and 90
+    days at most from the sign-in; "sign out everywhere" ends the other sessions, and a password
+    change or a reset does the same. The staff cookie keeps its own rules (Slice 59).
+18. **A recycled phone number could take an account silently (reduced).** A sign-in after 180 days
+    of silence is told to the verified email and needs an emailed code first. With no verified
+    email the sign-in works as before, and the leftover risk is recorded in D102; nothing else is
+    promised about recycled numbers.
+19. **Sign-up still says that a phone or email is taken (accepted).** A customer has to know why the
+    form failed, so the one generic sentence stays, behind its per-IP limit. D102 records it as an
+    accepted finding.
+20. **The `next` check, the single use and the constant-time compare: confirmed, no change.** Every
+    redirect that honours `next` checks it (`_allowed_next`, `safe_next_url`), every code and every
+    challenge is compared with `hmac.compare_digest` and closed after use, and Slice 58 re-proves
+    all of it in its own tests, including the new step-up and dormant pages.
+21. **No personal data in a log, a message or a row: confirmed by the one helper.** `log_security_event`
+    refuses a field named like a phone, an email, an address, a code, a token or a password, and the
+    notice and send rows keep a masked contact only.
+
 ## 3. The twelve gaps from `docs/security_plan.md` section 2
 
 | # | Gap | Status after Slice 57 | Owner slice |
 |---|---|---|---|
 | 1 | `/admin/` at the default path, staff passwords only | **Confirmed** | 59 |
-| 2 | No per-phone daily SMS cap or shop-wide SMS budget | **Confirmed** | 58 |
-| 3 | No security event trail | **Confirmed** (this slice adds no logging) | 59 and 63 |
+| 2 | No per-phone daily SMS cap or shop-wide SMS budget | **Removed**: a phone's 8 and the shop's 300 in 24 hours, counted in the database, with a pause switch and an owner email at 80% and 100% | done in 58 |
+| 3 | No security event trail | **Partly removed**: `badshah.security` and one line format, written by every Slice 58 event; storage and alerts are Slice 63 | 63 (and 59 for staff events) |
 | 4 | No proof that every route checks who may open it, or that customer objects check ownership | **Removed**: the inventory, the matrices and the ten cross-customer tests | done here |
 | 5 | No dependency audit, secret scan or code scanning in CI | **Confirmed** | 63 |
 | 6 | Privacy duties not built | **Confirmed** | 62 |
@@ -176,9 +216,12 @@ Each line is one thing this slice looked for, where it is, and what was done.
 
 ## 4. What a later slice must do because of this slice
 
-- **Slice 58** (customer login): keep every `next` check and add the ones the plan names.
+- **Slice 58** (customer login): done in D102; it kept every `next` check and added the confirm and
+  dormant pages with their own checks.
 - **Slice 59** (vendor side): the STAFF matrix here is the list to review; `staff_home` is the one
-  route without a capability, and it must keep its reason.
+  route without a capability, and it must keep its reason. The staff session must keep its own
+  rules: `CustomerSessionLifetimeMiddleware` skips `/admin/` and `/staff/` by path, so the 30-minute
+  idle and 12-hour absolute limits go in the staff side, not here.
 - **Slice 60** (orders and payments): the sequential order number in the payment path.
 - **Slice 61** (web application): `no-store` on every personal page, and the CSVs and PDF checks.
 - **Any slice that adds a route**: the entry in `apps/core/route_access.py` and the row in this

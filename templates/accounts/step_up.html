@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} — Badshah Store{% endblock title %}
+
+{% block head_extra %}
+  <meta name="robots" content="noindex">
+{% endblock head_extra %}
+
+{% block content %}
+<div class="mx-auto max-w-md">
+  <h1 class="text-2xl font-bold text-gray-900 sm:text-3xl">{{ heading }}</h1>
+  <p class="mt-2 text-sm text-gray-600">{{ help }}</p>
+
+  <form method="post" action="{% url "account_step_up" %}" data-step-up-send class="mt-6">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="send">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <button type="submit" class="w-full rounded bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{{ send_button }}</button>
+  </form>
+
+  <form method="post" action="{% url "account_step_up" %}" data-step-up-confirm class="mt-6 space-y-4">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="confirm">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <div>
+      <label for="id_code" class="block text-sm font-medium text-gray-700">{{ form.code.label }}</label>
+      {{ form.code }}
+      {% for error in form.code.errors %}
+      <p data-code-error class="mt-1 text-sm text-red-600">{{ error }}</p>
+      {% endfor %}
+    </div>
+    <button type="submit" class="w-full rounded bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{{ confirm_button }}</button>
+  </form>
+</div>
+{% endblock content %}

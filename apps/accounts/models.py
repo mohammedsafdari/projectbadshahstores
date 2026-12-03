@@ -14,6 +14,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from apps.accounts.capabilities import Capability
 from apps.core.models import ArchivableModel, TimeStampedModel
@@ -106,6 +107,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Set when the customer proves the phone or the email with a code (D71).
     phone_verified_at = models.DateTimeField("phone verified at", null=True, blank=True)
     email_verified_at = models.DateTimeField("email verified at", null=True, blank=True)
+    # Bumped by "sign out everywhere" and by every password change (D102). It is
+    # part of the session hash, so bumping it invalidates the other sessions
+    # without deleting any session row.
+    session_epoch = models.PositiveIntegerField(default=0)
     role = models.CharField(
         "role",
         max_length=10,
@@ -165,6 +170,18 @@ class User(AbstractBaseUser, PermissionsMixin):
             normalise_phone(self.phone)
         except ValueError as exc:
             raise ValidationError({"phone": str(exc)}) from exc
+
+    def get_session_auth_hash(self) -> str:
+        """The value a session stores to prove it still belongs to this user.
+
+        Django's own version hashes only the password. Hashing the password
+        *and* ``session_epoch`` means one counter bump signs out every other
+        session at once, because their stored hash no longer matches (D102).
+        ``salted_hmac`` is Django's own keyed hash helper.
+        """
+        key_salt = "apps.accounts.models.User.get_session_auth_hash"
+        value = f"{self.password}:{self.session_epoch}"
+        return salted_hmac(key_salt, value).hexdigest()
 
     @property
     def is_ready_for_delivery(self) -> bool:
@@ -285,9 +302,18 @@ class OtpChallenge(models.Model):
         EMAIL_VERIFY = "EMAIL_VERIFY", "Email verification"
         # Used by the password reset flow in Slice 38f.
         PASSWORD_RESET = "PASSWORD_RESET", "Password reset"
+        # The short "confirm it is you" page before a sensitive change (D102).
+        STEP_UP = "STEP_UP", "Confirm it is you"
+
+    class Channel(models.TextChoices):
+        SMS = "SMS", "SMS"
+        EMAIL = "EMAIL", "Email"
 
     phone = models.CharField(max_length=16)
     purpose = models.CharField(max_length=20, choices=Purpose, default=Purpose.LOGIN)
+    # Which channel carried the code. It is stored so a daily budget can count
+    # email codes apart from SMS ones; both cost money (D102).
+    channel = models.CharField(max_length=10, choices=Channel, default=Channel.SMS)
     # Hex SHA-256 HMAC of "phone:purpose:code" keyed with SECRET_KEY.
     code_hmac = models.CharField(max_length=64)
     created_at = models.DateTimeField(default=timezone.now)
@@ -307,3 +333,22 @@ class OtpChallenge(models.Model):
 
     def __str__(self) -> str:
         return f"{self.phone} {self.purpose} {self.created_at}"
+
+
+class PhoneVerifyLock(TimeStampedModel):
+    """A temporary block on checking codes for one phone (D102).
+
+    Ten wrong codes for one phone within an hour lock every code check for that
+    phone for thirty minutes. The row is keyed by phone, not by account, so it
+    works before anybody signs in and cannot be reset by asking for a new code.
+    """
+
+    phone = models.CharField(max_length=16, unique=True)
+    locked_until = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "phone verify lock"
+
+    def __str__(self) -> str:
+        # The phone is masked: even a __str__ may be printed in a log line.
+        return f"{self.phone[:3]}******{self.phone[-4:]} until {self.locked_until}"

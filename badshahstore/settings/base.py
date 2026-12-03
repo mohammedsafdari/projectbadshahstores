@@ -142,6 +142,10 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # The customer session's 30-day idle and 90-day absolute limits (D102). It
+    # reads the signed-in user, so it sits after AuthenticationMiddleware, and
+    # it skips /admin/ and /staff/, which keep their own cookie and rules.
+    "apps.accounts.session_lifetime.CustomerSessionLifetimeMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -257,6 +261,11 @@ CSRF_COOKIE_SECURE = env("CSRF_COOKIE_SECURE", default=True)
 # on the shop and a shop login is never seen in the staff area.
 STAFF_SESSION_COOKIE_NAME = "staffsessionid"
 
+# A customer session lasts 30 days without use and 90 days at most from the
+# sign-in (D102). The cookie age is the idle limit; the middleware in
+# ``apps.accounts.session_lifetime`` refreshes it and checks the absolute one.
+SESSION_COOKIE_AGE = 30 * 24 * 60 * 60
+
 if env("SECURE_PROXY_SSL_HEADER", default=()):
     SECURE_PROXY_SSL_HEADER = env("SECURE_PROXY_SSL_HEADER")
     USE_X_FORWARDED_HOST = env("USE_X_FORWARDED_HOST", default=True)
@@ -327,9 +336,16 @@ BACKUP_R2_SECRET_ACCESS_KEY = env("R2_BACKUP_SECRET_ACCESS_KEY", default="")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    # Ten characters for every new password (D102). An existing shorter
+    # password still logs in: only a new one is checked.
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 10},
+    },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    # The shop's own rule: no phone digits, no email name, no shop name (D102).
+    {"NAME": "apps.accounts.password_rules.ShopAttributePasswordValidator"},
 ]
 
 AUTH_USER_MODEL = "accounts.User"

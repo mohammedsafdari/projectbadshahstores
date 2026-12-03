@@ -16,7 +16,16 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 
+from apps.accounts.account_notices import EVENT_DORMANT_SIGN_IN, notify_account_change
 from apps.accounts.auth_presentation import (
+    DORMANT_CONFIRM_BUTTON,
+    DORMANT_ERROR_MESSAGE,
+    DORMANT_HEADING,
+    DORMANT_HELP,
+    DORMANT_NO_ACCOUNT_MESSAGE,
+    DORMANT_SEND_BUTTON,
+    DORMANT_SENT_MESSAGE,
+    DORMANT_TITLE,
     IP_LIMITED_MESSAGE,
     LOGIN_ERROR_MESSAGE,
     LOGIN_LOCKED_MESSAGE,
@@ -24,10 +33,30 @@ from apps.accounts.auth_presentation import (
     SIGNUP_DONE_MESSAGE,
     SIGNUP_EXISTS_MESSAGE,
     auth_text,
+    codes_paused_message,
 )
-from apps.accounts.forms import OtpVerifyForm, PasswordLoginForm, PhoneLoginForm, SignupForm
-from apps.accounts.models import User
-from apps.accounts.otp import REASON_SEND_FAILED, request_code, verify_code
+from apps.accounts.dormant import (
+    clear_check,
+    needs_email_check,
+    pending_next,
+    pending_user,
+    start_check,
+)
+from apps.accounts.forms import (
+    OtpVerifyForm,
+    PasswordLoginForm,
+    PhoneLoginForm,
+    SignupForm,
+    VerificationCodeForm,
+)
+from apps.accounts.models import OtpChallenge, User
+from apps.accounts.otp import (
+    REASON_EMAIL_CAP,
+    REASON_PAUSED,
+    REASON_SEND_FAILED,
+    request_code,
+    verify_code,
+)
 from apps.accounts.passwords import (
     REASON_LOCKED,
     REASON_OK,
@@ -35,16 +64,23 @@ from apps.accounts.passwords import (
     authenticate_customer_password,
     register_customer,
 )
+from apps.accounts.session_lifetime import mark_signed_in
+from apps.accounts.step_up import record_proof
 from apps.accounts.verification import claim_account_by_otp_login
-from apps.accounts.verification_presentation import PASSWORD_RESET_FOR_SAFETY_MESSAGE
+from apps.accounts.verification_presentation import (
+    PASSWORD_RESET_FOR_SAFETY_MESSAGE,
+    WAIT_MESSAGE,
+)
 from apps.cart.services import merge_guest_cart
 from apps.cart.stores import clear_guest_cart, read_guest_items
 from apps.core.ratelimit import (
+    ACCOUNT_TRIES_PER_HOUR,
     OTP_REQUESTS_PER_HOUR,
     PASSWORD_FAILURES_PER_HOUR,
     SCOPE_LOGIN,
     SCOPE_OTP,
     SCOPE_SIGNUP,
+    SCOPE_VERIFY,
     SIGNUPS_PER_HOUR,
     is_limited,
     record,
@@ -105,17 +141,39 @@ def _finish_customer_login(
     user: User,
     next_url: str | None,
     notice: str | None = None,
+    *,
+    dormant_checked: bool = False,
 ) -> HttpResponse:
     """Log a customer in and finish the shared steps (D72).
 
     The guest cart is read before ``login()`` because logging in cycles the
     session key, then it is merged and cleared. One notice covers the takeover
     message and the cart-merge notice, and the redirect honours the safe next.
+
+    A dormant account with a verified email is stopped here and sent to one
+    email-code page first (D102); ``dormant_checked`` says that page has just
+    passed, so the login finishes instead of looping.
     """
+    if not dormant_checked and needs_email_check(user):
+        result = start_check(request, user, next_url)
+        if not result.sent:
+            if result.reason == REASON_PAUSED:
+                messages.error(request, codes_paused_message())
+            else:
+                messages.error(request, WAIT_MESSAGE)
+        return redirect("account_dormant")
     # Read before login(): the merge needs the guest quantities as they were
     # before Django changed the session key (D59, D60).
     guest_items = read_guest_items(request.session)
     login(request, user)
+    # The customer session's two clocks start now (D102).
+    mark_signed_in(request)
+    # A sign-in by password or by code proves the owner for 15 minutes, which
+    # is what lets a sensitive change skip the confirm page (D102).
+    record_proof(request)
+    if dormant_checked:
+        # The long absence is told to the verified email, once.
+        notify_account_change(user, EVENT_DORMANT_SIGN_IN)
     if notice is not None:
         messages.info(request, notice)
     request.session.pop(SESSION_PHONE_KEY, None)
@@ -185,10 +243,17 @@ def login_view(request: HttpRequest) -> HttpResponse:
                         else:
                             request.session.pop(SESSION_NEXT_KEY, None)
                         return redirect("account_verify")
-                    if otp_result.reason == REASON_SEND_FAILED:
+                    if otp_result.reason == REASON_PAUSED:
+                        # The owner paused codes, or the shop is at its daily
+                        # ceiling: one neutral sentence with the shop's phone
+                        # (D102). A password login still works.
+                        messages.error(request, codes_paused_message())
+                    elif otp_result.reason == REASON_SEND_FAILED:
                         # The provider refused: say so, so the customer tries
                         # again instead of waiting for a code that is not coming.
                         messages.error(request, SEND_FAILED_MESSAGE)
+                    elif otp_result.reason == REASON_EMAIL_CAP:
+                        messages.error(request, RATE_LIMITED_MESSAGE)
                     else:
                         # A rate-limited request is the same for known and
                         # unknown phones.
@@ -257,7 +322,12 @@ def verify_view(request: HttpRequest) -> HttpResponse:
         # No code was requested in this session, so there is nothing to check.
         return redirect("account_login")
 
-    if request.method == "POST":
+    if request.method == "POST" and is_limited(request, SCOPE_VERIFY, ACCOUNT_TRIES_PER_HOUR):
+        # One address may not try codes without end (D102).
+        messages.error(request, IP_LIMITED_MESSAGE)
+        form = OtpVerifyForm()
+    elif request.method == "POST":
+        record(request, SCOPE_VERIFY)
         form = OtpVerifyForm(request.POST)
         if form.is_valid():
             result = verify_code(phone, form.cleaned_data["code"])
@@ -284,6 +354,69 @@ def verify_view(request: HttpRequest) -> HttpResponse:
         form = OtpVerifyForm()
 
     return render(request, "accounts/verify.html", {"form": form, "phone": phone})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def dormant_view(request: HttpRequest) -> HttpResponse:
+    """Check the email code of a dormant account and finish its login (D102).
+
+    The account is held in the session by ``_finish_customer_login``, never in
+    the URL, so another person cannot point this page at a different account.
+    """
+    user = pending_user(request)
+    if user is None:
+        messages.info(request, DORMANT_NO_ACCOUNT_MESSAGE)
+        return redirect("account_login")
+
+    form = VerificationCodeForm()
+    if request.method == "POST" and is_limited(request, SCOPE_VERIFY, ACCOUNT_TRIES_PER_HOUR):
+        messages.error(request, IP_LIMITED_MESSAGE)
+    elif request.method == "POST":
+        record(request, SCOPE_VERIFY)
+        if request.POST.get("action") == "send":
+            # A second code for the same page: the budgets still apply.
+            result = start_check(request, user, pending_next(request))
+            if result.sent:
+                messages.info(request, DORMANT_SENT_MESSAGE)
+            elif result.reason == REASON_PAUSED:
+                messages.error(request, codes_paused_message())
+            else:
+                messages.error(request, WAIT_MESSAGE)
+            return redirect("account_dormant")
+        form = VerificationCodeForm(request.POST)
+        if form.is_valid():
+            verified = verify_code(
+                user.phone,
+                form.cleaned_data["code"],
+                purpose=OtpChallenge.Purpose.EMAIL_VERIFY,
+            )
+            if verified.ok:
+                # The page the customer wanted is checked again, because it
+                # came through a request (D102, decision 12).
+                next_url = _allowed_next(request, pending_next(request))
+                clear_check(request)
+                return _finish_customer_login(
+                    request,
+                    user,
+                    next_url,
+                    dormant_checked=True,
+                )
+            messages.error(request, DORMANT_ERROR_MESSAGE)
+
+    return render(
+        request,
+        "accounts/dormant_check.html",
+        {
+            "form": form,
+            "text": auth_text(),
+            "title": str(DORMANT_TITLE),
+            "heading": str(DORMANT_HEADING),
+            "help": str(DORMANT_HELP),
+            "send_button": str(DORMANT_SEND_BUTTON),
+            "confirm_button": str(DORMANT_CONFIRM_BUTTON),
+        },
+    )
 
 
 @require_POST

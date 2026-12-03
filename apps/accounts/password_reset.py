@@ -13,10 +13,13 @@ from dataclasses import dataclass
 from django.db import transaction
 from django.utils import timezone
 
+from apps.accounts.account_notices import EVENT_PASSWORD_RESET, notify_account_change
+from apps.accounts.account_security import bump_session_epoch
 from apps.accounts.models import OtpChallenge
 from apps.accounts.otp import request_code, verify_code
 from apps.accounts.passwords import clear_login_failures, find_customer
 from apps.core.phone import normalise_phone
+from apps.core.security_log import log_security_event
 from apps.notifications.email_codes import send_email_code
 
 CHANNEL_PHONE = "phone"
@@ -143,4 +146,11 @@ def confirm_password_reset(
     # A successful reset proves the account owner, so old wrong tries must not
     # keep the account locked.
     clear_login_failures(user)
+    # A reset ends every session of the account: the epoch is part of the
+    # session hash, so the old sessions stop working (D102).
+    bump_session_epoch(user)
+    log_security_event("password_reset", user=user.pk)
+    # The owner is told by email, or by one SMS a day when there is no verified
+    # address (D102, decision 9).
+    notify_account_change(user, EVENT_PASSWORD_RESET)
     return ResetOutcome(ok=True, email_removed=email_removed)
