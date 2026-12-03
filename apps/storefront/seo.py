@@ -20,8 +20,9 @@ from apps.core.models import ShopSettings
 from apps.storefront.services import CategoryTree, visible_products
 
 # Every prefix a search engine must stay out of: private pages and search.
+# The admin is deliberately absent: its path comes from ADMIN_URL_PATH and
+# robots.txt must never name it (D103, decision 6).
 ROBOTS_PRIVATE_PREFIXES: tuple[str, ...] = (
-    "/admin/",
     "/staff/",
     "/cart/",
     "/checkout/",

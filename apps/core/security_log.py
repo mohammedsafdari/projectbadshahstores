@@ -51,6 +51,10 @@ class SecurityLogError(ValueError):
     """A security event was built in a way that could leak personal data."""
 
 
+# A run of six digits is an OTP, a PIN or a phone fragment, never a reason.
+_DIGIT_RUN = re.compile(r"\d{6,}")
+
+
 def _in_test_run() -> bool:
     """True inside pytest, where a bad field must fail instead of being dropped.
 
@@ -104,4 +108,54 @@ def log_security_event(event: str, **fields: object) -> str | None:
 
     line = " ".join(parts)
     logger.info(line)
+    return line
+
+
+def clean_detail(detail: object) -> str:
+    """A short, single-line reason, or an empty string when it looks personal.
+
+    Slot 9's rule is that no personal data is stored. A detail is a word such
+    as ``idle`` or ``VIEW_ORDERS``, so a long digit run (a code or a phone) or
+    an ``@`` (an email address) means the caller made a mistake. In the test run
+    that raises, so the suite catches it; in production the detail is dropped
+    and the event is still stored.
+    """
+    text = str(detail or "").replace("\n", " ").replace("\r", " ")[:MAX_VALUE_LENGTH]
+    if _DIGIT_RUN.search(text) or "@" in text:
+        if _in_test_run():
+            raise SecurityLogError("A security event detail must not hold personal data.")
+        return ""
+    return text
+
+
+def record_security_event(
+    event: str,
+    *,
+    user: object = None,
+    detail: object = "",
+    **fields: object,
+) -> str | None:
+    """Store one durable ``SecurityEvent`` row and still write the log line.
+
+    Staff sign-ins, refusals and changes call this instead of
+    ``log_security_event``: the log line is written first (so the same field
+    rules apply), then the row that survives a log rotation. ``user`` may be a
+    ``User`` instance or its id; the row keeps the id only.
+    """
+    # Imported here: settings modules and Django's own checks import this file
+    # before the app registry is ready, and the model needs the registry.
+    from apps.core.models import SecurityEvent
+
+    user_pk = getattr(user, "pk", user)
+    user_id = user_pk if isinstance(user_pk, int) else None
+    line = log_security_event(event, user=user_id if user_id is not None else "-", **fields)
+    if line is None:
+        # The event name was refused: no row is stored for a line that was
+        # not written, so both halves never disagree.
+        return None
+    SecurityEvent.objects.create(
+        event=event,
+        user_id=user_id,
+        detail=clean_detail(detail),
+    )
     return line

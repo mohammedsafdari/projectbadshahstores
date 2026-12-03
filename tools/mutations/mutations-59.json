@@ -1,0 +1,449 @@
+{
+  "tests": [
+    "apps/accounts/tests/test_staff_two_factor.py",
+    "apps/accounts/tests/test_staff_enrolment.py",
+    "apps/accounts/tests/test_staff_recovery_codes.py",
+    "apps/accounts/tests/test_staff_login_limits.py",
+    "apps/accounts/tests/test_staff_session_limits.py",
+    "apps/accounts/tests/test_staff_forced_password.py",
+    "apps/accounts/tests/test_admin_path.py",
+    "apps/core/tests/test_security_events.py",
+    "tests/test_route_inventory.py"
+  ],
+  "mutations": [
+    {
+      "id": "59-01",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "ENROL_WINDOW_HOURS = 24",
+      "new": "ENROL_WINDOW_HOURS = 48",
+      "note": "a new staff account gets twice the enrolment window"
+    },
+    {
+      "id": "59-02",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "EXISTING_STAFF_WINDOW_HOURS = 72",
+      "new": "EXISTING_STAFF_WINDOW_HOURS = 24",
+      "note": "the existing staff window stops matching the migration"
+    },
+    {
+      "id": "59-03",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "RECOVERY_CODE_COUNT = 10",
+      "new": "RECOVERY_CODE_COUNT = 5",
+      "note": "only five recovery codes are made"
+    },
+    {
+      "id": "59-04",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    return bool(getattr(settings, \"STAFF_TWO_FACTOR_REQUIRED\", True))",
+      "new": "    return bool(getattr(settings, \"STAFF_TWO_FACTOR_REQUIRED\", False))",
+      "note": "a missing setting switches the second factor off"
+    },
+    {
+      "id": "59-05",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    return until is not None and moment < until",
+      "new": "    return until is not None and moment <= until",
+      "note": "the window is open at its exact end"
+    },
+    {
+      "id": "59-06",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    if not device.verify_token(code):\n        return None",
+      "new": "    if False:\n        return None",
+      "note": "a wrong code confirms the authenticator device"
+    },
+    {
+      "id": "59-07",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "        if device.verify_token(code):\n            return True",
+      "new": "        if True:\n            return True",
+      "note": "any code opens the first confirmed device"
+    },
+    {
+      "id": "59-08",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    if user.two_factor_enrol_until is None:\n        return",
+      "new": "    if False:\n        return",
+      "note": "closing an already closed window still writes the row"
+    },
+    {
+      "id": "59-09",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    device.confirmed = True\n    device.save(update_fields=[\"confirmed\"])\n    close_enrolment(user)",
+      "new": "    device.confirmed = True\n    device.save(update_fields=[\"confirmed\"])\n    pass",
+      "note": "the enrolment window is never closed after a confirmation"
+    },
+    {
+      "id": "59-10",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "        if match is None:\n            return False",
+      "new": "        if match is None:\n            return True",
+      "note": "an unknown recovery code is accepted"
+    },
+    {
+      "id": "59-11",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    if recovery_code:\n        return use_recovery_code(user, recovery_code)",
+      "new": "    if not recovery_code:\n        return use_recovery_code(user, recovery_code)",
+      "note": "the recovery code and the app code are swapped over"
+    },
+    {
+      "id": "59-12",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "    static_device_model.objects.filter(user=user).delete()",
+      "new": "    pass",
+      "note": "the old recovery codes are never deleted"
+    },
+    {
+      "id": "59-13",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "        user.must_change_password = False",
+      "new": "        user.must_change_password = True",
+      "note": "a reset forces a password change instead of clearing it"
+    },
+    {
+      "id": "59-14",
+      "file": "apps/accounts/staff_two_factor.py",
+      "old": "        bump_session_epoch(user)",
+      "new": "        pass",
+      "note": "a reset leaves the person's other sessions alive"
+    },
+    {
+      "id": "59-15",
+      "file": "apps/accounts/staff_login.py",
+      "old": "STAFF_LOGIN_MAX_FAILURES = 5",
+      "new": "STAFF_LOGIN_MAX_FAILURES = 4",
+      "note": "the account locks after four tries, not five"
+    },
+    {
+      "id": "59-16",
+      "file": "apps/accounts/staff_login.py",
+      "old": "    return cache.get(_cache_key(user), 0) >= STAFF_LOGIN_MAX_FAILURES",
+      "new": "    return cache.get(_cache_key(user), 0) > STAFF_LOGIN_MAX_FAILURES",
+      "note": "the account lock lets the next try through"
+    },
+    {
+      "id": "59-17",
+      "file": "apps/accounts/staff_login.py",
+      "old": "REASON_LOCKED = \"locked\"",
+      "new": "REASON_LOCKED = \"wrong\"",
+      "note": "the lock event stores the wrong reason"
+    },
+    {
+      "id": "59-18",
+      "file": "apps/accounts/staff_login.py",
+      "old": "    return User.objects.filter(is_active=True, phone=phone, is_staff=True).first()",
+      "new": "    return User.objects.filter(is_active=True, phone=phone, is_staff=False).first()",
+      "note": "the form finds customers instead of staff"
+    },
+    {
+      "id": "59-19",
+      "file": "apps/accounts/staff_session.py",
+      "old": "STAFF_IDLE_SECONDS = 30 * 60",
+      "new": "STAFF_IDLE_SECONDS = 60 * 60",
+      "note": "the idle limit becomes an hour"
+    },
+    {
+      "id": "59-20",
+      "file": "apps/accounts/staff_session.py",
+      "old": "STAFF_ABSOLUTE_SECONDS = 12 * 60 * 60",
+      "new": "STAFF_ABSOLUTE_SECONDS = 24 * 60 * 60",
+      "note": "the absolute limit becomes a day"
+    },
+    {
+      "id": "59-21",
+      "file": "apps/accounts/staff_session.py",
+      "old": "    if moment - float(signed_in_at) >= _absolute_seconds():",
+      "new": "    if moment - float(signed_in_at) > _absolute_seconds():",
+      "note": "the session lives one second past its absolute limit"
+    },
+    {
+      "id": "59-22",
+      "file": "apps/accounts/staff_session.py",
+      "old": "    if last_seen_at is not None and moment - float(last_seen_at) < STAFF_TOUCH_SECONDS:\n        return",
+      "new": "    if False:\n        return",
+      "note": "the session row is rewritten on every click"
+    },
+    {
+      "id": "59-23",
+      "file": "apps/accounts/staff_session.py",
+      "old": "    request.session[SESSION_STAFF_SIGNED_IN_AT] = moment\n    request.session[SESSION_STAFF_LAST_SEEN_AT] = moment\n    request.session.set_expiry(_idle_seconds())",
+      "new": "    request.session[SESSION_STAFF_SIGNED_IN_AT] = moment\n    request.session[SESSION_STAFF_LAST_SEEN_AT] = moment\n    request.session.set_expiry(None)",
+      "note": "the staff cookie never expires"
+    },
+    {
+      "id": "59-24",
+      "file": "apps/accounts/staff_session.py",
+      "old": "        if not is_staff_path(request.path_info):\n            return self.get_response(request)",
+      "new": "        if False:\n            return self.get_response(request)",
+      "note": "the staff clocks are applied to shop requests too"
+    },
+    {
+      "id": "59-25",
+      "file": "apps/accounts/staff_session.py",
+      "old": "                logout(request)",
+      "new": "                pass",
+      "note": "an expired staff session is redirected but not signed out"
+    },
+    {
+      "id": "59-26",
+      "file": "apps/accounts/staff_session.py",
+      "old": "            if reason:",
+      "new": "            if False:",
+      "note": "an expired staff session is never ended"
+    },
+    {
+      "id": "59-27",
+      "file": "apps/accounts/staff_session.py",
+      "old": "                    EVENT_SESSION_ENDED, user=getattr(user, \"pk\", None), detail=reason",
+      "new": "                    EVENT_SESSION_ENDED, user=getattr(user, \"pk\", None), detail=\"\"",
+      "note": "the trail does not say why the session ended"
+    },
+    {
+      "id": "59-28",
+      "file": "apps/accounts/staff_gate.py",
+      "old": "    \"staff_2fa_verify\",",
+      "new": "    \"staff_2fa_verify_typo\",",
+      "note": "the verify page is no longer allowed before a device is proved"
+    },
+    {
+      "id": "59-29",
+      "file": "apps/accounts/staff_gate.py",
+      "old": "        if not user.is_verified():",
+      "new": "        if False:",
+      "note": "an unverified staff member reaches every screen"
+    },
+    {
+      "id": "59-30",
+      "file": "apps/accounts/staff_gate.py",
+      "old": "        if user.must_change_password and not request.path_info.startswith(",
+      "new": "        if False and not request.path_info.startswith(",
+      "note": "a forced password change is never forced"
+    },
+    {
+      "id": "59-31",
+      "file": "apps/accounts/staff_gate.py",
+      "old": "        if not admin_path_is_the_default() and request.path_info.startswith(",
+      "new": "        if admin_path_is_the_default() and request.path_info.startswith(",
+      "note": "the probe answers at the real door instead of the moved one"
+    },
+    {
+      "id": "59-32",
+      "file": "apps/accounts/staff_gate.py",
+      "old": "            return page_not_found(request, Http404(\"Not found\"))",
+      "new": "            return self.get_response(request)",
+      "note": "the moved admin path is served instead of answering 404"
+    },
+    {
+      "id": "59-33",
+      "file": "apps/accounts/admin_site.py",
+      "old": "        if has_confirmed_device(user):",
+      "new": "        if False:",
+      "note": "the login never asks for the code of an enrolled account"
+    },
+    {
+      "id": "59-34",
+      "file": "apps/accounts/admin_site.py",
+      "old": "        elif not enrolment_open(user):",
+      "new": "        elif False:",
+      "note": "a password alone is enough once the enrolment window has closed"
+    },
+    {
+      "id": "59-35",
+      "file": "apps/accounts/admin_site.py",
+      "old": "            if not (token or recovery):",
+      "new": "            if False:",
+      "note": "a missing code is not counted or named"
+    },
+    {
+      "id": "59-36",
+      "file": "apps/accounts/admin_site.py",
+      "old": "        if account is not None and staff_login_locked(account):",
+      "new": "        if False and staff_login_locked(account):",
+      "note": "a locked account is let through with the right password"
+    },
+    {
+      "id": "59-37",
+      "file": "apps/accounts/admin_site.py",
+      "old": "        if is_limited(request, SCOPE_STAFF_LOGIN, STAFF_LOGIN_TRIES_PER_HOUR):",
+      "new": "        if False:",
+      "note": "the per-address limit is never applied"
+    },
+    {
+      "id": "59-38",
+      "file": "apps/accounts/admin_site.py",
+      "old": "        clear_staff_login_failures(user)\n        mark_staff_signed_in(request)",
+      "new": "        pass\n        mark_staff_signed_in(request)",
+      "note": "a good sign-in leaves the failures counted"
+    },
+    {
+      "id": "59-39",
+      "file": "apps/accounts/admin_site.py",
+      "old": "            user.must_change_password = False",
+      "new": "            user.must_change_password = True",
+      "note": "the password change never clears the forced flag"
+    },
+    {
+      "id": "59-40",
+      "file": "apps/accounts/admin_site.py",
+      "old": "            bump_session_epoch(user)",
+      "new": "            pass",
+      "note": "a staff password change leaves the other sessions alive"
+    },
+    {
+      "id": "59-41",
+      "file": "apps/accounts/admin_site.py",
+      "old": "    \"Please check the phone number, the password and the code, then try again.\"",
+      "new": "    \"Please try again.\"",
+      "note": "the neutral sentence stops naming what to check"
+    },
+    {
+      "id": "59-42",
+      "file": "apps/accounts/staff_2fa_views.py",
+      "old": "    if not is_verified(user):\n        return redirect(\"staff_2fa_verify\")",
+      "new": "    if False:\n        return redirect(\"staff_2fa_verify\")",
+      "note": "an unverified session may replace the recovery codes"
+    },
+    {
+      "id": "59-43",
+      "file": "apps/accounts/staff_2fa_views.py",
+      "old": "    if not two_factor_required() or is_verified(user):",
+      "new": "    if is_verified(user):",
+      "note": "the verify page is shown even when the factor is off"
+    },
+    {
+      "id": "59-44",
+      "file": "apps/accounts/staff_2fa_views.py",
+      "old": "        return candidate",
+      "new": "        return default",
+      "note": "a safe next value is thrown away"
+    },
+    {
+      "id": "59-45",
+      "file": "apps/accounts/staff_2fa_views.py",
+      "old": "        if not staff_login_locked(user) and verify_totp(user, code):",
+      "new": "        if verify_totp(user, code):",
+      "note": "a locked account may still make new recovery codes"
+    },
+    {
+      "id": "59-46",
+      "file": "apps/accounts/staff_2fa_views.py",
+      "old": "    if has_confirmed_device(user) or is_verified(user):",
+      "new": "    if is_verified(user):",
+      "note": "an enrolled account can enrol again and lose its device"
+    },
+    {
+      "id": "59-47",
+      "file": "apps/accounts/staff_2fa_views.py",
+      "old": "    if not enrolment_open(user):",
+      "new": "    if False:",
+      "note": "a closed window still shows the QR code"
+    },
+    {
+      "id": "59-48",
+      "file": "apps/core/security_log.py",
+      "old": "_DIGIT_RUN = re.compile(r\"\\d{6,}\")",
+      "new": "_DIGIT_RUN = re.compile(r\"\\d{4,}\")",
+      "note": "four digits in a reason are treated as personal data"
+    },
+    {
+      "id": "59-49",
+      "file": "apps/core/security_log.py",
+      "old": "    if _DIGIT_RUN.search(text) or \"@\" in text:",
+      "new": "    if _DIGIT_RUN.search(text):",
+      "note": "an email address is stored in the trail"
+    },
+    {
+      "id": "59-50",
+      "file": "apps/core/security_log.py",
+      "old": "    text = str(detail or \"\").replace(\"\\n\", \" \").replace(\"\\r\", \" \")[:MAX_VALUE_LENGTH]",
+      "new": "    text = str(detail or \"\").replace(\"\\n\", \" \").replace(\"\\r\", \" \")[:20]",
+      "note": "the reason is cut at twenty characters, not forty"
+    },
+    {
+      "id": "59-51",
+      "file": "apps/core/security_log.py",
+      "old": "    user_id = user_pk if isinstance(user_pk, int) else None",
+      "new": "    user_id = user_pk if isinstance(user_pk, str) else None",
+      "note": "the account id is never stored"
+    },
+    {
+      "id": "59-52",
+      "file": "apps/core/security_log.py",
+      "old": "    if line is None:",
+      "new": "    if False:",
+      "note": "a refused event name still writes a row"
+    },
+    {
+      "id": "59-53",
+      "file": "apps/core/route_access.py",
+      "old": "    \"staff_2fa_verify\": RouteAccess(STAFF_LOGIN_STEP, writes_on=(\"POST\",)),",
+      "new": "    \"staff_2fa_verify\": RouteAccess(STAFF_LOGIN_STEP, writes_on=()),",
+      "note": "the verify page is not counted as a writer"
+    },
+    {
+      "id": "59-54",
+      "file": "apps/core/route_access.py",
+      "old": "    ADMIN_KEY: RouteAccess(ADMIN, limits=(SCOPE_STAFF_LOGIN,)),",
+      "new": "    ADMIN_KEY: RouteAccess(ADMIN, limits=()),",
+      "note": "the admin login loses its per-address limit in the inventory"
+    },
+    {
+      "id": "59-55",
+      "file": "apps/core/route_access.py",
+      "old": "    \"staff_2fa_enrol\": RouteAccess(STAFF_LOGIN_STEP, writes_on=(\"POST\",)),",
+      "new": "    \"staff_2fa_enrol\": RouteAccess(STAFF, writes_on=(\"POST\",)),",
+      "note": "the enrolment page is classified as an ordinary staff screen"
+    },
+    {
+      "id": "59-56",
+      "file": "apps/core/staff_paths.py",
+      "old": "    return slug or DEFAULT_ADMIN_SLUG",
+      "new": "    return slug",
+      "note": "an empty setting builds the prefix // and matches every path"
+    },
+    {
+      "id": "59-57",
+      "file": "apps/core/staff_paths.py",
+      "old": "    slug = raw.strip().strip(\"/\")",
+      "new": "    slug = raw.strip(\"/\")",
+      "note": "a pasted value keeps its surrounding spaces"
+    },
+    {
+      "id": "59-58",
+      "file": "apps/core/staff_paths.py",
+      "old": "    return path.startswith(staff_prefixes())",
+      "new": "    return path.startswith(admin_prefix())",
+      "note": "the staff screens are treated as shop pages"
+    },
+    {
+      "id": "59-59",
+      "file": "apps/accounts/admin.py",
+      "old": "        if not change and obj.is_staff:",
+      "new": "        if not change:",
+      "note": "a new customer is forced to change its password"
+    },
+    {
+      "id": "59-60",
+      "file": "apps/accounts/admin.py",
+      "old": "        if not _can_manage_capabilities(actor):",
+      "new": "        if False:",
+      "note": "any staff member may reset another's second factor"
+    },
+    {
+      "id": "59-61",
+      "file": "apps/accounts/admin.py",
+      "old": "        for user in queryset.filter(is_staff=True):",
+      "new": "        for user in queryset:",
+      "note": "a chosen customer is counted in the reset action"
+    },
+    {
+      "id": "59-62",
+      "file": "apps/reports/views.py",
+      "old": "        EVENT_EXPORT,",
+      "new": "        EVENT_COST_UPLOAD,",
+      "note": "a CSV download is stored as a cost-price upload"
+    }
+  ]
+}

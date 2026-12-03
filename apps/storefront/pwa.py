@@ -13,15 +13,23 @@ from typing import Any
 from django.templatetags.static import static
 
 from apps.core.models import ShopSettings
+from apps.core.staff_paths import admin_prefix
 
 # Bumping the version gives every cache a new name, so the worker's activate
 # step throws the old copies away with no extra code.
 CACHE_VERSION = "1"
 CACHE_PREFIX = "badshah-"
 
-# The worker answers nothing at all for these: a staff page, an admin page and
-# a payment page must never come from a stored copy.
-NEVER_INTERCEPT_PREFIXES = ("/admin/", "/staff/", "/payments/")
+
+def never_intercept_prefixes() -> tuple[str, ...]:
+    """The prefixes the worker never answers from a stored copy.
+
+    A staff page, an admin page and a payment page must never come from a
+    stored copy. The admin prefix is read from ``ADMIN_URL_PATH`` through the
+    shared helper, so moving the door moves this list too (D103).
+    """
+    return (admin_prefix(), "/staff/", "/payments/")
+
 
 MANIFEST_CONTENT_TYPE = "application/manifest+json"
 SERVICE_WORKER_CONTENT_TYPE = "text/javascript"

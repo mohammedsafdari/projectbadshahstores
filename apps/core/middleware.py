@@ -15,9 +15,11 @@ from django.http import HttpRequest
 from django.middleware.locale import LocaleMiddleware
 from django.utils import translation
 
-# The prefixes of badshahstore/urls.py that must stay English. The staff
-# reports sit under /staff/, so this list covers them too.
-STAFF_PREFIXES = ("/admin/", "/staff/")
+from apps.core.staff_paths import is_staff_path
+
+# The prefixes of badshahstore/urls.py that must stay English are read from
+# ADMIN_URL_PATH and the fixed staff prefix by the shared helper (D103).
+# The staff reports sit under /staff/, so that prefix covers them too.
 
 
 class ShopLocaleMiddleware(LocaleMiddleware):
@@ -25,7 +27,7 @@ class ShopLocaleMiddleware(LocaleMiddleware):
 
     def process_request(self, request: HttpRequest) -> None:
         super().process_request(request)
-        if request.path_info.startswith(STAFF_PREFIXES):
+        if is_staff_path(request.path_info):
             # Django has already read the cookie and the header. Putting the
             # shop's own language back means every staff page renders in
             # English, and process_response then reports that same language.

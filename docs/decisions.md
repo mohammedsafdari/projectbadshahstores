@@ -1382,3 +1382,79 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
   the numbers above are the defaults until the owner changes a shop setting.
 - **Not changed:** no new dependency; the staff login, the staff session and the checkout flow are
   untouched, except that a code request can now answer "paused".
+
+## D103. The vendor side: one admin door, two factors and a staff session (Slice 59)
+
+- **One door, one setting.** The admin path comes from `ADMIN_URL_PATH` (`admin/` in development and
+  the tests) and `apps/core/staff_paths.py` is the only module that knows it: `admin_slug`,
+  `admin_prefix`, `staff_prefixes`, `is_admin_path`, `is_staff_path`, `admin_path_is_the_default` and
+  `admin_probe_prefix`. `badshahstore/urls.py` builds the admin pattern from it, and the session
+  cookie split, the locale middleware, the service worker and the robots file all ask the helper
+  instead of writing `/admin/` themselves. Production refuses anything that is not at least 16
+  letters, digits, hyphens or underscores with a trailing slash, and refuses the word `admin` itself.
+- **The probe.** `AdminProbeMiddleware` sits before the session middleware, so a scanner's request
+  writes no session row. While the door is at the default it does nothing; once it has moved, the
+  literal `/admin/` answers the same 404 page as any missing address and writes one `admin_probe`
+  event. `robots.txt` names no admin path at all, because naming it would undo the point.
+- **The admin site.** `badshahstore/apps.py` replaces `django.contrib.admin` with
+  `BadshahAdminConfig`, whose `default_site` is `apps.accounts.admin_site.StaffAdminSite`. That keeps
+  the `admin:` namespace, the `@admin.register` calls and the admin's own migrations; it changes the
+  login form and the password-change page. The login asks for the phone, the password, and either a
+  six-digit code or one of the recovery codes. Every refusal is one sentence, whether the phone, the
+  password or the code was wrong, whether the account is locked or the enrolment window has closed.
+- **The two locks.** Five wrong tries in fifteen minutes lock that staff account for fifteen minutes,
+  counted in the cache under `staff-login:user:<pk>` (the customer's `password-login` key is a
+  different key). The login POST also allows 30 tries an hour per address under the `staff-login`
+  scope, which is the one limit the inventory puts on the admin entry. Both counters fail open.
+- **The second factor.** `django-otp` supplies the cryptography and the storage: one `TOTPDevice` per
+  authenticator app, created `confirmed=False` (the library's default is `True`, which would let an
+  unproved device open the admin) and confirmed by one correct code, and one `StaticDevice` holding
+  ten one-time recovery codes. A recovery code is spent under `select_for_update`, so two requests
+  cannot both use it. `OTP_TOTP_ISSUER` is "Badshah Store" and the throttle factors are 1.
+- **The enrolment window.** A new staff account, and any account the owner resets, gets 24 hours to
+  set its app up: `two_factor_enrol_until` is set when the owner saves a new staff account and by
+  `reset_staff_two_factor`. The migration that adds the column gives every staff account that exists
+  when it runs 72 hours instead, because the owner deploys and then walks each person through it.
+  A password alone signs that person in but reaches only the three 2FA pages.
+- **The three login-step pages.** `/staff/2fa/` asks for a code or a recovery code,
+  `/staff/2fa/enrol/` shows the QR code (inline SVG from `qrcode`, no image file and no CSP change)
+  and the secret for typing by hand, and `/staff/2fa/recovery-codes/` replaces the ten codes after a
+  fresh app code. They are their own access class, `STAFF_LOGIN_STEP`, because they are their own
+  routes rather than admin-namespace pages. All three are `never_cache`, refuse a customer with the
+  same 404 as a missing page, and keep a checked `next`.
+- **The staff session.** `StaffSessionLifetimeMiddleware` gives the staff side 30 minutes without a
+  page and 12 hours at most from the sign-in that proved the code, with the idle stamp refreshed at
+  most once a minute. A session past either limit is signed out, sent to the admin login with `next`,
+  and one `staff_session_ended` event stores the reason (`idle` or `absolute`). A session without the
+  stamps (`force_login` in a test) is left alone, and a shop request is never touched. The cookie
+  keeps its `HttpOnly`, `Secure` and `SameSite=Lax` values from the shared session settings.
+- **The forced password change.** A staff account the owner creates starts with
+  `must_change_password`, and so does any account the owner resets. Until the new password is set,
+  `StaffTwoFactorMiddleware` lets only the admin password-change page, its done page, the login and
+  the logout answer, and it checks that before the second factor, so the owner's first password is
+  good for nothing else. A staff password needs 12 characters (a customer's needs 10) and still
+  refuses the phone digits, the email name and the shop's name. The change clears the flag, bumps
+  `session_epoch` and refreshes the signed-in session, so every other session of that account dies.
+- **The durable trail.** `core.SecurityEvent` keeps `event`, `user` (`SET NULL`, so a removal does not
+  erase the record), a `detail` of at most 40 characters and the time, indexed by event and date.
+  `record_security_event` writes the `badshah.security` line and the row in one call, so the two can
+  never disagree; `detail` refuses a run of six digits or an `@`, which is how a code, a PIN or an
+  email address would look. The admin shows the trail to an active owner or superuser only, and it is
+  read-only: nobody can add, change or delete a row there.
+- **Which events.** `staff_sign_in_ok`, `staff_sign_in_failed`, `staff_sign_in_locked`,
+  `staff_2fa_enrolled`, `staff_2fa_verified`, `staff_2fa_failed`, `staff_recovery_code_used`,
+  `staff_recovery_codes_regenerated`, `staff_2fa_reset`, `staff_session_ended`, `staff_forbidden`,
+  `staff_password_changed`, `staff_forced_password_done`, `admin_probe`, `staff_export` and
+  `cost_prices_uploaded`. A refused capability stores the capability name and nothing else.
+- **The way back in.** The owner resets a staff second factor from the user admin ("Reset two-factor
+  authentication", owner or superuser only) or from the server with
+  `python manage.py reset_staff_2fa <phone> [--hours N]`, which is the one to use when the owner is
+  the person locked out. Both remove the devices, open a new window, clear the forced change, bump
+  the session counter, write one audit row (`STAFF_2FA_RESET`) and one event. The command prints the
+  person's name and never the phone number.
+- **Why:** gap 1 of `docs/security_plan.md` was `/admin/` at the default path with staff passwords
+  only, and the plan also asked for a staff session with its own limits and a trail the owner can
+  read. All three are now built and tested, and the customer side of D102 is untouched.
+- **Not built, on purpose:** no email or push second factor, no remembered device, no WebAuthn key,
+  no automatic re-enrolment after N days and no purge of old events (Slice 62). Those are recorded in
+  `docs/open_questions.md`.

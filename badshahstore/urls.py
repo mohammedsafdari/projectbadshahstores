@@ -9,8 +9,13 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.core.staff_paths import admin_prefix
+
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    # The admin path comes from ADMIN_URL_PATH, so the door every scanner tries
+    # first is not the door (D103). The leading slash form is what ``path``
+    # expects without, hence ``[1:]``.
+    path(admin_prefix()[1:], admin.site.urls),
     # The cart prefix must come before the storefront include, because that
     # include starts with the empty pattern and matches every path.
     path("cart/", include("apps.cart.urls")),
@@ -23,6 +28,10 @@ urlpatterns = [
     # Online payment pages and the provider webhook (D77), also before the
     # empty storefront include.
     path("payments/", include("apps.payments.urls")),
+    # The three login-step pages sit before the staff screens, so the gate can
+    # allow them by name (D103). They are not secret; they are only reachable
+    # with a staff password sign-in.
+    path("staff/2fa/", include("apps.accounts.staff_2fa_urls")),
     # The reports sit under /staff/reports/ and must come before the wider
     # staff include, which starts with the empty pattern (D85).
     path("staff/reports/", include("apps.reports.urls")),

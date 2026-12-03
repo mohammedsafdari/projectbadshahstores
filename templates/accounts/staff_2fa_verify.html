@@ -1,0 +1,29 @@
+{% extends "accounts/staff_2fa_layout.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Confirm it is you" %}{% endblock %}
+{% block heading %}{% translate "Confirm it is you" %}{% endblock %}
+
+{% block content %}
+  <p class="text-base text-gray-700">
+    {% translate "Open your authenticator app and type the six digits it shows. If the phone is lost, type one of your recovery codes instead." %}
+  </p>
+  <form method="post" class="mt-4 space-y-4">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div>
+      <label for="otp-token" class="block font-medium">{% translate "Authenticator code" %}</label>
+      <input id="otp-token" name="otp_token" type="text" inputmode="numeric" autocomplete="one-time-code"
+             maxlength="12" autofocus
+             class="mt-1 w-full rounded border border-gray-400 px-3 py-3 text-lg">
+    </div>
+    <div>
+      <label for="recovery-code" class="block font-medium">{% translate "Recovery code" %}</label>
+      <input id="recovery-code" name="recovery_code" type="text" autocomplete="off" maxlength="32"
+             class="mt-1 w-full rounded border border-gray-400 px-3 py-3 text-lg">
+    </div>
+    <button type="submit" class="w-full rounded bg-brand-600 px-4 py-3 text-lg font-medium text-white">
+      {% translate "Continue" %}
+    </button>
+  </form>
+{% endblock %}

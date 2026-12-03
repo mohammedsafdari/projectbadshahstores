@@ -20,6 +20,8 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 
+from apps.core.staff_paths import is_staff_path
+
 # The two session keys this module owns. ``signed_in_at`` never moves; the
 # absolute check is measured from it, which is what makes it absolute.
 SESSION_SIGNED_IN_AT = "signed_in_at"
@@ -32,9 +34,9 @@ ABSOLUTE_SECONDS = 90 * 24 * 60 * 60
 # not write a session row on every page view.
 TOUCH_SECONDS = 60 * 60
 
-# The staff area keeps its own cookie and its own rules (Slice 59), so the
-# customer lifetime never applies to these paths.
-STAFF_PATH_PREFIXES = ("/admin/", "/staff/")
+# The staff area keeps its own cookie and its own rules (D103), so the customer
+# lifetime never applies to these paths. The prefixes come from the one helper
+# that knows where the admin door is.
 
 # Why a session was ended; ``""`` means it is still good.
 REASON_IDLE = "idle"
@@ -48,7 +50,7 @@ def _now() -> float:
 
 def is_staff_request(request: HttpRequest) -> bool:
     """True on the admin and staff paths, which have their own session rules."""
-    return request.path_info.startswith(STAFF_PATH_PREFIXES)
+    return is_staff_path(request.path_info)
 
 
 def has_session_cookie(request: HttpRequest) -> bool:

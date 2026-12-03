@@ -23,6 +23,7 @@ from apps.core.ratelimit import (
     SCOPE_OTP,
     SCOPE_RESET,
     SCOPE_SIGNUP,
+    SCOPE_STAFF_LOGIN,
     SCOPE_STEP_UP,
     SCOPE_VERIFY,
     SCOPE_VERIFY_CONTACT,
@@ -36,13 +37,18 @@ CUSTOMER = "CUSTOMER"
 # owns. Another customer's object must answer exactly like a missing one: 404.
 CUSTOMER_OBJECT = "CUSTOMER_OBJECT"
 STAFF = "STAFF"
+# A login step: a staff password sign-in is enough, a verified device is not.
+# Only the three 2FA pages carry this class (D103, decision 11).
+STAFF_LOGIN_STEP = "STAFF_LOGIN_STEP"
 ADMIN = "ADMIN"
 WEBHOOK = "WEBHOOK"
 HEALTH = "HEALTH"
 
 # ``frozenset`` is an immutable set: cheap to test with ``in`` and impossible to
 # change by accident.
-ACCESS_CLASSES = frozenset({PUBLIC, CUSTOMER, CUSTOMER_OBJECT, STAFF, ADMIN, WEBHOOK, HEALTH})
+ACCESS_CLASSES = frozenset(
+    {PUBLIC, CUSTOMER, CUSTOMER_OBJECT, STAFF, STAFF_LOGIN_STEP, ADMIN, WEBHOOK, HEALTH}
+)
 
 # The admin site carries its own namespace, so its hundreds of routes are one
 # inventory entry under this key instead of one entry each.
@@ -61,6 +67,7 @@ LIMIT_SCOPES = frozenset(
         SCOPE_ACCOUNT_PASSWORD,
         SCOPE_ACCOUNT_EMAIL,
         SCOPE_STEP_UP,
+        SCOPE_STAFF_LOGIN,
     }
 )
 
@@ -257,10 +264,17 @@ ROUTES: dict[str, RouteAccess] = {
     "reports_cost_prices": RouteAccess(
         STAFF, writes_on=("POST",), capability=Capability.MANAGE_COST_PRICES
     ),
+    # -- apps/accounts/staff_2fa_urls.py: the login steps -------------------
+    # A staff password sign-in reaches these three and nothing else until a
+    # device is verified (D103, decision 11).
+    "staff_2fa_verify": RouteAccess(STAFF_LOGIN_STEP, writes_on=("POST",)),
+    "staff_2fa_enrol": RouteAccess(STAFF_LOGIN_STEP, writes_on=("POST",)),
+    "staff_2fa_recovery_codes": RouteAccess(STAFF_LOGIN_STEP, writes_on=("POST",)),
     # -- the Django admin ---------------------------------------------------
     # One entry for the whole site: ``is_staff`` decides who may open it at all
-    # (D72), and every model screen keeps Django's own permissions.
-    ADMIN_KEY: RouteAccess(ADMIN),
+    # (D72), and every model screen keeps Django's own permissions. The login
+    # POST carries the per-address limit of decision 5.
+    ADMIN_KEY: RouteAccess(ADMIN, limits=(SCOPE_STAFF_LOGIN,)),
 }
 
 

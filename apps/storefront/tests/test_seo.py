@@ -37,9 +37,10 @@ from apps.storefront.seo import ROBOTS_PRIVATE_PREFIXES
 
 pytestmark = pytest.mark.django_db
 
-# The nine private prefixes robots.txt must keep a search engine out of.
+# The private prefixes robots.txt must keep a search engine out of. The admin
+# is not one of them any more: its path comes from ADMIN_URL_PATH and must
+# never be named in robots.txt (D103, Slice 59).
 PRIVATE_PREFIXES = [
-    "/admin/",
     "/staff/",
     "/cart/",
     "/checkout/",

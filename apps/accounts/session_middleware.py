@@ -25,10 +25,10 @@ from django.http import HttpRequest, HttpResponse
 from django.utils.cache import patch_vary_headers
 from django.utils.http import http_date
 
-# The two URL prefixes that belong to the staff area: the Django admin and the
-# project's own staff screens. Every other path is a shop path.
-ADMIN_PATH_PREFIX = "/admin/"
-STAFF_PATH_PREFIX = "/staff/"
+# The two URL prefixes that belong to the staff area come from the one helper
+# that reads ADMIN_URL_PATH, so moving the admin door moves this cookie with it
+# (D103, decision 6). Every other path is a shop path.
+from apps.core.staff_paths import staff_prefixes
 
 
 class SplitSessionMiddleware(SessionMiddleware):
@@ -45,7 +45,7 @@ class SplitSessionMiddleware(SessionMiddleware):
     def _is_staff_request(self, request: HttpRequest) -> bool:
         """True on the admin and staff paths, false everywhere else."""
         # str.startswith accepts a tuple of prefixes, so one call tests both.
-        return request.path_info.startswith((ADMIN_PATH_PREFIX, STAFF_PATH_PREFIX))
+        return request.path_info.startswith(staff_prefixes())
 
     def _cookie_name(self, request: HttpRequest) -> str:
         """The name of the cookie this request reads and writes."""

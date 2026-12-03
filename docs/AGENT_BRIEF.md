@@ -75,3 +75,17 @@ Rules for the checks:
 2. Final message, in this order: (a) list of files created/changed with real line counts, (b) a `git diff`-style summary of the changes to existing files, (c) "Decisions I made" (bullets), (d) "Open questions" (bullets, may be empty), (e) anything you could not do, (f) "Assumptions I could not verify" (bullets, may be empty): every Django, pytest or factory_boy behaviour you relied on without being sure of it.
 (g) "Checks run": for each command you ran, the command and its output pasted unedited (not summarised), or "not run".
 3. Then write `STOP` and do nothing else. Do not start the next slice.
+
+## Owner command blocks (order the owner asked for)
+The final message ends with two command blocks for the owner, in this order:
+1. **Review commands first**, all through the review file, in this exact order:
+   ```
+   python tools\review.py checks
+   python tools\review.py suite 1
+   python tools\review.py mutate tools\mutations\mutations-<slice>.json
+   ```
+2. **Commit commands second**, after the review commands: the `git add` file list, the
+   `git commit` line and `git push origin main`. The owner runs these themselves; the agent
+   never runs `git commit`, `git push`, `git reset` or `git checkout`.
+Both blocks use Windows 11 Command Prompt syntax and start with
+`cd /d "C:\Users\moham\OneDrive\Documents\projects\Badshah Stores"`.

@@ -106,6 +106,45 @@ class AuditLog(models.Model):
         raise AppendOnlyError("Audit log entries cannot be deleted.")
 
 
+class SecurityEvent(models.Model):
+    """One durable security event: a sign-in, a refusal, a change (D103).
+
+    The log line from ``apps.core.security_log`` says the same thing, but a log
+    file is rotated and lost. These rows are the owner-readable trail. No IP
+    address and no phone number are stored: ``detail`` is a short reason such
+    as ``idle`` or a capability name, and nothing else is put in it.
+
+    The event name, ``user`` and ``detail`` are filled by
+    ``record_security_event``; a caller never writes a row directly, which is
+    what keeps the forbidden-field rule in one place.
+    """
+
+    # ``db_index=True`` on the date is the index Slice 62's nightly purge and
+    # this admin's newest-first list both need.
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    event = models.CharField(max_length=48, db_index=True)
+    # ``SET_NULL`` keeps the event when the account is removed: a refusal that
+    # matters must not disappear with the row it names (and a user deleted by
+    # mistake is exactly the kind of event the owner wants to read).
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="security_events",
+    )
+    detail = models.CharField(max_length=40, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["event", "created_at"], name="core_security_event_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.event} at {self.created_at}"
+
+
 class ArchivableModel(models.Model):
     """Adds an is_active flag so rows are archived instead of deleted."""
 

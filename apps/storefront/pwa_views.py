@@ -47,7 +47,7 @@ def pwa_service_worker(request: HttpRequest) -> HttpResponse:
         "offline_cache": pwa.js_literal(pwa.cache_name("offline")),
         "static_cache": pwa.js_literal(pwa.cache_name("static")),
         "cache_prefix": pwa.js_literal(pwa.CACHE_PREFIX),
-        "never_intercept_prefixes": pwa.js_array(pwa.NEVER_INTERCEPT_PREFIXES),
+        "never_intercept_prefixes": pwa.js_array(pwa.never_intercept_prefixes()),
     }
     response = HttpResponse(
         render_to_string("pwa/sw.js", context),

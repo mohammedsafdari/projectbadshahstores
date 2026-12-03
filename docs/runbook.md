@@ -379,6 +379,55 @@ shop's email address. If no shop email is set, the email goes to the addresses
 in `ADMINS` in the settings. The email names the day's count; the numbers are
 also in the security log line that starts `event=otp_ceiling`.
 
+## 13. A staff member cannot sign in
+
+Two factors are needed: the phone number and password, and either the six digits
+from the authenticator app or one of the ten recovery codes printed when the app
+was set up. Five wrong tries lock that account for fifteen minutes, and thirty
+tries an hour from one address stop the form for an hour. The page always shows
+the same sentence, so it never says which part was wrong.
+
+1. First check the enrolment window. A new or reset account has 24 hours to set
+   its app up (72 hours for the accounts that existed when Slice 59 was
+deployed); after that a password alone is refused. Reset the account to open a
+   new window.
+2. Reset it from the user page in the admin: open the staff account, choose the
+   action **Reset two-factor authentication**, then write down the new window.
+3. If you are the person locked out, use the server instead, from the repo
+   folder:
+
+On the server:
+
+```
+docker compose exec web python manage.py reset_staff_2fa 9876543210
+docker compose exec web python manage.py reset_staff_2fa 9876543210 --hours 48
+```
+
+The command prints the person's name and the new window, never the phone
+number. It removes the app device and every recovery code, opens the window,
+clears the forced password change, ends that account's open sessions, and writes
+one audit row (`STAFF_2FA_RESET`) and one event.
+4. The person signs in with the password the owner gave them, chooses a new
+   password of at least 12 characters, then scans the QR code at
+   `/staff/2fa/enrol/` and types one code. The ten recovery codes are shown that
+   one time: write them down and keep them away from the phone.
+
+If nobody can reach the admin at all, the same command works from a shell on the
+server; it needs no signed-in account.
+
+## 14. The admin door
+
+In production the admin is not at `/admin/`. Its path is `ADMIN_URL_PATH` in the
+server's `.env`, at least 16 letters, digits, hyphens or underscores with a
+trailing slash, and the production settings refuse to start with the default.
+
+- The value is in Bitwarden. Never put it in a chat, a ticket or an email.
+- `/admin/` answers the same page as any missing address and writes one
+  `admin_probe` event. A burst of those events means a scanner, not a breach.
+- `robots.txt` never names the path, on purpose. Do not add it.
+- To move the door, change the value, restart `web`, and update the bookmark.
+  The session, locale and service-worker code all read the same setting.
+
 ## Before launch
 
 The server checklist — the certificate, the firewall, the first backup, the

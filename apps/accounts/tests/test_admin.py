@@ -66,8 +66,9 @@ class TestAddUserFormCreatesUser:
             "/admin/accounts/user/add/",
             {
                 "phone": "98765 43211",
-                "password1": "StrongPass1",
-                "password2": "StrongPass1",
+                # A staff account needs 12 characters since D103.
+                "password1": "StrongPass12",
+                "password2": "StrongPass12",
                 "full_name": "Test User",
                 "role": "MEMBER",
                 "is_active": "on",
@@ -80,7 +81,7 @@ class TestAddUserFormCreatesUser:
         assert new_user.full_name == "Test User"
         assert new_user.phone == "+919876543211"
         assert new_user.has_usable_password()
-        assert new_user.check_password("StrongPass1")
+        assert new_user.check_password("StrongPass12")
         assert new_user.pk != superuser.pk
 
     def test_duplicate_active_phone_returns_form_error(self):

@@ -100,7 +100,10 @@ CSRF_TRUSTED_ORIGINS = _clean_host_list(env("CSRF_TRUSTED_ORIGINS", default=[]))
 # ---------------------------------------------------------------------------
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # The admin site class comes from the project, so the one login can ask for
+    # the second factor as well as the password (D103, Slice 59). The config
+    # keeps Django's own name and label, so the admin's migrations are the same.
+    "badshahstore.apps.BadshahAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -110,6 +113,11 @@ INSTALLED_APPS = [
     # valid index (the trigram indexes in catalog.Product.Meta). Without it a
     # migration writes (UPPER(col) opclass) instead of (UPPER(col)) opclass.
     "django.contrib.postgres",
+    # django-otp: the authenticator-app devices and the one-time recovery codes
+    # (D103). The owner added both packages before the slice.
+    "django_otp",
+    "django_otp.plugins.otp_totp",
+    "django_otp.plugins.otp_static",
     # Slice 4 app shells (all except accounts).
     "apps.core",
     "apps.catalog",
@@ -133,6 +141,10 @@ MIDDLEWARE = [
     # response (D93). Right after SecurityMiddleware so no other middleware can
     # build a response before the nonce exists.
     "apps.core.csp.ContentSecurityPolicyMiddleware",
+    # The literal /admin/ path answers the plain 404 page once the real door has
+    # moved, and writes one admin_probe event (D103). It sits before the session
+    # middleware so a scanner's request never writes a session row.
+    "apps.accounts.staff_gate.AdminProbeMiddleware",
     # The admin and staff area keep their own session cookie (D72).
     "apps.accounts.session_middleware.SplitSessionMiddleware",
     # The shop's language choice: Django's own cookie and header rule, except
@@ -142,6 +154,14 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Django-otp's verified-device flag: it reads the device id Django-otp wrote
+    # into the session and puts is_verified() on request.user (D103).
+    "django_otp.middleware.OTPMiddleware",
+    # The staff session's 30-minute idle and 12-hour absolute limits (D103).
+    "apps.accounts.staff_session.StaffSessionLifetimeMiddleware",
+    # A signed-in staff member who has not proved a code reaches only the 2FA
+    # pages, and a pending forced password change reaches only its own page.
+    "apps.accounts.staff_gate.StaffTwoFactorMiddleware",
     # The customer session's 30-day idle and 90-day absolute limits (D102). It
     # reads the signed-in user, so it sits after AuthenticationMiddleware, and
     # it skips /admin/ and /staff/, which keep their own cookie and rules.
@@ -261,6 +281,28 @@ CSRF_COOKIE_SECURE = env("CSRF_COOKIE_SECURE", default=True)
 # on the shop and a shop login is never seen in the staff area.
 STAFF_SESSION_COOKIE_NAME = "staffsessionid"
 
+# Where the admin lives (D103, decision 6). Development and the tests keep the
+# friendly default; the production settings refuse it and refuse anything
+# short, so a scanner cannot find the door by trying the usual words first.
+ADMIN_URL_PATH = env("ADMIN_URL_PATH", default="admin/")
+
+# The staff second factor (D103, decision 1). It is on in every run except the
+# test settings, where force_login is used by thousands of tests; production
+# settings refuse to start with it off.
+STAFF_TWO_FACTOR_REQUIRED = env.bool("STAFF_TWO_FACTOR_REQUIRED", default=True)
+
+# The staff session's own clocks (D103, decision 7). Thirty minutes without a
+# page, twelve hours at most from the sign-in that proved the code.
+STAFF_SESSION_IDLE_SECONDS = 30 * 60
+STAFF_SESSION_ABSOLUTE_SECONDS = 12 * 60 * 60
+
+# Django-otp's own settings (D103, decision 1): the issuer shown in the app,
+# and throttling for wrong codes. A factor of 1 means one refusal delay per
+# wrong code, measured in the library itself as well as in our cache lock.
+OTP_TOTP_ISSUER = "Badshah Store"
+OTP_TOTP_THROTTLE_FACTOR = 1
+OTP_STATIC_THROTTLE_FACTOR = 1
+
 # A customer session lasts 30 days without use and 90 days at most from the
 # sign-in (D102). The cookie age is the idle limit; the middleware in
 # ``apps.accounts.session_lifetime`` refreshes it and checks the absolute one.
@@ -336,8 +378,9 @@ BACKUP_R2_SECRET_ACCESS_KEY = env("R2_BACKUP_SECRET_ACCESS_KEY", default="")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    # Ten characters for every new password (D102). An existing shorter
-    # password still logs in: only a new one is checked.
+    # Ten characters for every new password (D102), and twelve for a staff
+    # password, which the shop's own validator checks below (D103). An existing
+    # shorter password still logs in: only a new one is checked.
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
         "OPTIONS": {"min_length": 10},

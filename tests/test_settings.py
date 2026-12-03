@@ -111,6 +111,10 @@ def _configure_env(monkeypatch: pytest.MonkeyPatch, **env_values: str | None) ->
         "DATABASE_URL", "postgres://badshahstore:changeme@127.0.0.1:5432/badshahstore"
     )
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+    # Production refuses the default admin path (D103), so every controlled
+    # import gets a valid random one unless the test sets its own value.
+    if "ADMIN_URL_PATH" not in env_values:
+        monkeypatch.setenv("ADMIN_URL_PATH", "staff-door-example-1234/")
     for key, value in env_values.items():
         if value is None:
             monkeypatch.delenv(key, raising=False)

@@ -1,0 +1,43 @@
+{% extends "accounts/staff_2fa_layout.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Recovery codes" %}{% endblock %}
+{% block heading %}{% translate "Recovery codes" %}{% endblock %}
+
+{% block content %}
+  {% if codes %}
+    <p class="text-base font-medium text-red-800">
+      {% translate "Write these down now and keep them somewhere safe. Each one works once. This page never shows them again." %}
+    </p>
+    <ul class="mt-4 grid grid-cols-2 gap-2">
+      {% for code in codes %}
+        <li class="rounded border border-gray-300 bg-white px-3 py-2 font-mono text-base">{{ code }}</li>
+      {% endfor %}
+    </ul>
+    <p class="mt-4 text-sm text-gray-700">
+      {% translate "Keep them away from the phone that holds the app: one lost phone must not take both." %}
+    </p>
+  {% else %}
+    {% if not first_time %}
+      <p class="text-base text-gray-700">
+        {% translate "This replaces all your old codes: every one of them stops working at once. Type a fresh code from your app to make ten new ones." %}
+      </p>
+      <form method="post" class="mt-4 space-y-4">
+        {% csrf_token %}
+        <div>
+          <label for="fresh-code" class="block font-medium">{% translate "Authenticator code" %}</label>
+          <input id="fresh-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                 maxlength="8" autofocus
+                 class="mt-1 w-full rounded border border-gray-400 px-3 py-3 text-lg">
+        </div>
+        <button type="submit" class="w-full rounded bg-brand-600 px-4 py-3 text-lg font-medium text-white">
+          {% translate "Make ten new codes" %}
+        </button>
+      </form>
+    {% endif %}
+  {% endif %}
+
+  <p class="mt-6">
+    <a href="{% url 'admin:index' %}" class="text-brand-600 underline">{% translate "Go to the admin" %}</a>
+  </p>
+{% endblock %}

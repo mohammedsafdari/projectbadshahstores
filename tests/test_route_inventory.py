@@ -25,6 +25,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from apps.accounts.capabilities import Capability
 from apps.accounts.models import Address, User
 from apps.accounts.services import create_address
+from apps.core.ratelimit import SCOPE_STAFF_LOGIN
 from apps.core.route_access import (
     ACCESS_CLASSES,
     ADMIN,
@@ -36,6 +37,7 @@ from apps.core.route_access import (
     PUBLIC,
     ROUTES,
     STAFF,
+    STAFF_LOGIN_STEP,
     WEBHOOK,
 )
 from tests.factories import UserFactory
@@ -89,6 +91,8 @@ PUBLIC_KEYS = [key for key in ALL_KEYS if ROUTES[key].access in (PUBLIC, HEALTH)
 PROTECTED_KEYS = [key for key in ALL_KEYS if ROUTES[key].access not in (PUBLIC, HEALTH, WEBHOOK)]
 STAFF_KEYS = [key for key in ALL_KEYS if ROUTES[key].access == STAFF]
 STAFF_GET_KEYS = [key for key in STAFF_KEYS if ROUTES[key].accepts_get]
+# The three pages a staff password alone reaches (D103, decision 11).
+LOGIN_STEP_KEYS = [key for key in ALL_KEYS if ROUTES[key].access == STAFF_LOGIN_STEP]
 POST_ONLY_WRITERS = [
     key for key in ALL_KEYS if ROUTES[key].changes_state and not ROUTES[key].accepts_get
 ]
@@ -149,7 +153,7 @@ def _client_allowed(access: str) -> Client:
     client = Client()
     if access in (CUSTOMER, CUSTOMER_OBJECT):
         client.force_login(UserFactory())
-    elif access == STAFF:
+    elif access in (STAFF, STAFF_LOGIN_STEP):
         client.force_login(UserFactory(is_staff=True, role=User.ROLE_OWNER))
     return client
 
@@ -205,6 +209,7 @@ def test_the_access_class_counts_are_pinned() -> None:
         CUSTOMER: 11,
         CUSTOMER_OBJECT: 10,
         STAFF: 32,
+        STAFF_LOGIN_STEP: 3,
         ADMIN: 1,
         WEBHOOK: 1,
         HEALTH: 1,
@@ -212,7 +217,7 @@ def test_the_access_class_counts_are_pinned() -> None:
 
 
 def test_the_state_changing_routes_are_pinned() -> None:
-    assert sum(1 for entry in ROUTES.values() if entry.changes_state) == 36
+    assert sum(1 for entry in ROUTES.values() if entry.changes_state) == 39
 
 
 @pytest.mark.parametrize("key", ALL_KEYS)
@@ -298,7 +303,7 @@ def test_guest_never_gets_5xx_on_public_routes(key: str) -> None:
 # A customer on a staff route, and a staff member without the capability
 # ---------------------------------------------------------------------------
 @pytest.mark.django_db
-@pytest.mark.parametrize("key", [*STAFF_KEYS, ADMIN_KEY])
+@pytest.mark.parametrize("key", [*STAFF_KEYS, *LOGIN_STEP_KEYS, ADMIN_KEY])
 def test_customer_cannot_open_staff_or_admin_routes(key: str) -> None:
     response = _customer().get(url_for(key))
 
@@ -381,8 +386,27 @@ def test_rate_limited_entries_name_an_existing_scope(key: str) -> None:
     assert set(entry.limits) <= LIMIT_SCOPES
 
 
+def test_the_login_step_routes_need_no_capability() -> None:
+    # These three only need a staff password; the gate sends everything else to
+    # the same pages (D103, decision 11).
+    for key in LOGIN_STEP_KEYS:
+        assert not ROUTES[key].capability
+
+
+def test_the_admin_login_carries_the_staff_limit() -> None:
+    assert ADMIN_KEY in RATED_KEYS
+    assert ROUTES[ADMIN_KEY].limits == (SCOPE_STAFF_LOGIN,)
+
+
+def test_every_login_step_route_accepts_a_post() -> None:
+    for key in LOGIN_STEP_KEYS:
+        assert ROUTES[key].changes_state is True
+        assert ROUTES[key].accepts_get is True
+
+
 def test_the_rate_limited_routes_are_the_ones_the_plan_names() -> None:
     assert set(RATED_KEYS) == {
+        ADMIN_KEY,
         "account_login",
         "account_signup",
         "account_forgot_password",
@@ -395,6 +419,22 @@ def test_the_rate_limited_routes_are_the_ones_the_plan_names() -> None:
         "account_email",
         "account_step_up",
     }
+
+
+# ---------------------------------------------------------------------------
+# The staff second factor (D103)
+# ---------------------------------------------------------------------------
+@pytest.mark.django_db
+@pytest.mark.parametrize("key", ["staff_home", "staff_order_list", "staff_cash"])
+def test_an_unverified_staff_member_reaches_only_the_two_factor_page(key: str, settings) -> None:
+    settings.STAFF_TWO_FACTOR_REQUIRED = True
+    client = Client()
+    client.force_login(UserFactory(is_staff=True, role=User.ROLE_OWNER))
+
+    response = client.get(url_for(key))
+
+    assert response.status_code == 302
+    assert response["Location"].startswith(reverse("staff_2fa_verify"))
 
 
 def test_the_audit_file_lists_every_route() -> None:

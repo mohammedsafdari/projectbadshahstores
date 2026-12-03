@@ -31,6 +31,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.capabilities import Capability, has_capability
 from apps.accounts.models import User
+from apps.accounts.staff_two_factor import EVENT_FORBIDDEN
+from apps.core.security_log import record_security_event
 from apps.inventory.services import InsufficientStockError
 from apps.orders.invoice_pdf import invoice_pdf_response, money_text, quantity_text
 from apps.orders.invoices import InvoiceError
@@ -104,6 +106,13 @@ def staff_required(
         @login_required(login_url=LOGIN_URL)
         def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
             if not has_capability(request.user, capability):
+                # The refusal is a security event the owner can read: the
+                # capability name only, never the page or the account (D103).
+                record_security_event(
+                    EVENT_FORBIDDEN,
+                    user=getattr(request.user, "pk", "-"),
+                    detail=str(capability),
+                )
                 return render(
                     request,
                     "staff/403.html",

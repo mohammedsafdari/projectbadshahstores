@@ -103,6 +103,9 @@ PASSWORD_HELP_TEXT = _(
     "At least 10 characters, and not your phone number, your email address or the shop's name."
 )
 
+# A staff password is longer than a customer's (D103, decision 8).
+PASSWORD_TOO_SHORT_FOR_STAFF_MESSAGE = _("A staff password needs at least 12 characters.")
+
 # Codes can be paused by the owner or stopped by the day's ceiling (D102).
 CODES_PAUSED_TEMPLATE = _(
     "Codes are paused right now. Please try again later, or call the shop{contact}."

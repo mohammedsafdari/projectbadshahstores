@@ -19,6 +19,7 @@ from apps.accounts.auth_presentation import (
     PASSWORD_CONTAINS_PHONE_MESSAGE,
     PASSWORD_CONTAINS_SHOP_NAME_MESSAGE,
     PASSWORD_HELP_TEXT,
+    PASSWORD_TOO_SHORT_FOR_STAFF_MESSAGE,
 )
 from apps.accounts.models import User
 from apps.core.services import get_shop_settings
@@ -26,6 +27,10 @@ from apps.core.services import get_shop_settings
 # The shortest value that is worth refusing: a two-letter piece of an email
 # address appears in far too many ordinary passwords.
 MIN_FRAGMENT_LENGTH = 3
+
+# A staff password is longer than a customer's (D103, decision 8): it opens the
+# screens that move money, so twelve characters, not the customer's ten.
+STAFF_MIN_LENGTH = 12
 # A phone number's last ten digits are the part a customer would type.
 PHONE_DIGITS = 10
 
@@ -87,6 +92,13 @@ class ShopAttributePasswordValidator:
             # No account to compare with (for example a reset page for an
             # unknown phone): there is nothing to refuse here.
             return
+        # ``getattr`` because a form may be checked against a plain object in a
+        # unit test; only a real staff account gets the longer rule.
+        if getattr(user, "is_staff", False) and len(password) < STAFF_MIN_LENGTH:
+            raise ValidationError(
+                PASSWORD_TOO_SHORT_FOR_STAFF_MESSAGE,
+                code="password_too_short_staff",
+            )
         lowered = password.lower()
         for fragment in _phone_fragments(user.phone or ""):
             if fragment in password:

@@ -42,6 +42,28 @@ if not SECRET_KEY or SECRET_KEY in KNOWN_PLACEHOLDER_SECRET_KEYS:
         "Empty and known placeholder values are not allowed."
     )
 
+# The admin path (D103, decision 6). A production server must not keep the
+# path every scanner tries, and a short or odd value is refused for the same
+# reason a placeholder secret is: it is a mistake waiting to be found.
+import re  # noqa: E402 - kept beside the one rule that uses it
+
+_admin_url_path = str(ADMIN_URL_PATH or "")
+_admin_slug = _admin_url_path.strip("/")
+if (
+    _admin_slug == "admin"
+    or not _admin_url_path.endswith("/")
+    or re.fullmatch(r"[A-Za-z0-9_-]{16,}", _admin_slug) is None
+):
+    raise ImproperlyConfigured(
+        "Production settings require ADMIN_URL_PATH to be a random value of at least "
+        "16 letters, digits, hyphens or underscores with a trailing slash, and not "
+        "admin/. Set it in .env and keep the value in Bitwarden (docs/runbook.md)."
+    )
+
+# The staff second factor cannot be switched off in production (D103).
+if not STAFF_TWO_FACTOR_REQUIRED:
+    raise ImproperlyConfigured("Production settings require STAFF_TWO_FACTOR_REQUIRED=True.")
+
 # Secure defaults for production, enabled via environment toggles.
 # HSTS starts at one hour, not a year (D94). The owner raises it with the
 # SECURE_HSTS_SECONDS variable once the site is proven on the real server, so a

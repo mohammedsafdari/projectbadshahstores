@@ -12,7 +12,8 @@ pytestmark = pytest.mark.django_db
 PHONE = "+919876543210"
 OTHER_PHONE = "+919876543211"
 EMAIL = "asha@example.com"
-PASSWORD = "StrongPass1"
+# Twelve characters: a staff account is created here too, and D103 asks for 12.
+PASSWORD = "StrongPass12"
 
 
 def _client() -> Client:

@@ -99,11 +99,14 @@ answers a GET with 405; a route that writes on a GET carries its reason in the t
 | `reports_search_words` | `/staff/reports/search-words/` | STAFF | VIEW_REPORTS | no | — | no |
 | `reports_search_words_csv` | `/staff/reports/search-words.csv` | STAFF | VIEW_REPORTS | no | — | no |
 | `reports_cost_prices` | `/staff/reports/cost-prices/` | STAFF | MANAGE_COST_PRICES | POST | — | no |
-| `admin:` | `/admin/` | ADMIN | — | POST | — | no |
+| `staff_2fa_verify` | `/staff/2fa/` | STAFF_LOGIN_STEP | — | POST (session) | — | no |
+| `staff_2fa_enrol` | `/staff/2fa/enrol/` | STAFF_LOGIN_STEP | — | POST (device) | — | no |
+| `staff_2fa_recovery_codes` | `/staff/2fa/recovery-codes/` | STAFF_LOGIN_STEP | — | POST (codes) | — | no |
+| `admin:` | `/admin/` | ADMIN | — | POST | staff-login | no |
 
-**Counts per class:** PUBLIC 25, CUSTOMER 11, CUSTOMER_OBJECT 10, STAFF 32, ADMIN 1, WEBHOOK 1,
-HEALTH 1. Thirty-six routes can write; eighteen of them are POST-only action routes, which the
-tests prove answer a GET with 405.
+**Counts per class:** PUBLIC 25, CUSTOMER 11, CUSTOMER_OBJECT 10, STAFF 32, STAFF_LOGIN_STEP 3,
+ADMIN 1, WEBHOOK 1, HEALTH 1. Thirty-nine routes can write; eighteen of them are POST-only action
+routes, which the tests prove answer a GET with 405.
 
 ## 2. Findings
 
@@ -197,13 +200,30 @@ Each line is one thing this slice looked for, where it is, and what was done.
     refuses a field named like a phone, an email, an address, a code, a token or a password, and the
     notice and send rows keep a masked contact only.
 
+### What Slice 59 found and did (D103)
+
+22. **`/admin/` was the door every scanner tries first, with a password only (fixed).** The path now
+    comes from `ADMIN_URL_PATH`, production refuses anything short or obvious, one helper owns the
+    prefix everywhere, the literal `/admin/` answers a plain 404 plus one `admin_probe` event once
+    the door moves, and `robots.txt` no longer names it.
+23. **A staff password alone opened every screen (fixed).** The admin login now asks for an
+    authenticator code or one of ten recovery codes, the device is created unconfirmed and is
+    confirmed by one correct code, the recovery codes are single use, and a signed-in but unproved
+    session reaches only the three login-step pages. Five wrong tries lock the account for fifteen
+    minutes and 30 tries an hour are allowed per address, both answering the one neutral sentence.
+24. **The staff session, the password policy and the trail (fixed).** A staff session lasts 30
+    minutes idle and 12 hours absolute and is ended with an event that says why; a staff account the
+    owner creates or resets must choose a 12-character password before any other page answers; and
+    `core.SecurityEvent` stores the durable trail (`staff_sign_in_ok`, refusals, resets, exports, cost
+    uploads), readable read-only by the owner.
+
 ## 3. The twelve gaps from `docs/security_plan.md` section 2
 
 | # | Gap | Status after Slice 57 | Owner slice |
 |---|---|---|---|
-| 1 | `/admin/` at the default path, staff passwords only | **Confirmed** | 59 |
+| 1 | `/admin/` at the default path, staff passwords only | **Removed in 59**: the path comes from `ADMIN_URL_PATH`, production refuses the default, and the staff login needs a code or a recovery code as well as the password | done in 59 |
 | 2 | No per-phone daily SMS cap or shop-wide SMS budget | **Removed**: a phone's 8 and the shop's 300 in 24 hours, counted in the database, with a pause switch and an owner email at 80% and 100% | done in 58 |
-| 3 | No security event trail | **Partly removed**: `badshah.security` and one line format, written by every Slice 58 event; storage and alerts are Slice 63 | 63 (and 59 for staff events) |
+| 3 | No security event trail | **Partly removed**: `badshah.security` and one line format, plus the durable `core.SecurityEvent` rows for the staff side (read-only admin for the owner); alerts and the purge are Slice 63 | 63 (the purge and the alerts) |
 | 4 | No proof that every route checks who may open it, or that customer objects check ownership | **Removed**: the inventory, the matrices and the ten cross-customer tests | done here |
 | 5 | No dependency audit, secret scan or code scanning in CI | **Confirmed** | 63 |
 | 6 | Privacy duties not built | **Confirmed** | 62 |
@@ -218,10 +238,9 @@ Each line is one thing this slice looked for, where it is, and what was done.
 
 - **Slice 58** (customer login): done in D102; it kept every `next` check and added the confirm and
   dormant pages with their own checks.
-- **Slice 59** (vendor side): the STAFF matrix here is the list to review; `staff_home` is the one
-  route without a capability, and it must keep its reason. The staff session must keep its own
-  rules: `CustomerSessionLifetimeMiddleware` skips `/admin/` and `/staff/` by path, so the 30-minute
-  idle and 12-hour absolute limits go in the staff side, not here.
+- **Slice 59** (vendor side): done in D103. `staff_home` keeps its reason as the one staff route
+  without a capability, and the two new session limits live on the staff side; the customer
+  middleware still skips `/admin/` and `/staff/` by path through the one helper.
 - **Slice 60** (orders and payments): the sequential order number in the payment path.
 - **Slice 61** (web application): `no-store` on every personal page, and the CSVs and PDF checks.
 - **Any slice that adds a route**: the entry in `apps/core/route_access.py` and the row in this

@@ -1,0 +1,31 @@
+{% load i18n static %}
+{% comment %}
+  The one layout of the three login-step pages (D103, Slice 59). It matches the
+  staff screens' look: the built stylesheet, no script, nothing loaded from
+  another site, so the Content-Security-Policy needs no change.
+{% endcomment %}
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{% translate "Staff security" %}{% endblock %} — Badshah Store</title>
+  <link rel="stylesheet" href="{% static "css/app.css" %}">
+</head>
+<body class="min-h-screen bg-gray-100 text-gray-900">
+  <main class="mx-auto max-w-md px-4 py-8">
+    <h1 class="text-2xl font-bold">{% block heading %}{% endblock %}</h1>
+    {% if error %}
+      <p role="alert" class="mt-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-red-800">{{ error }}</p>
+    {% endif %}
+    <div class="mt-4">
+      {% block content %}{% endblock %}
+    </div>
+    <form method="post" action="{% url 'admin:logout' %}" class="mt-8">
+      {% csrf_token %}
+      <button type="submit" class="px-2 py-2 text-sm text-gray-600 underline">{% translate "Sign out" %}</button>
+    </form>
+  </main>
+</body>
+</html>

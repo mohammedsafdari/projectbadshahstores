@@ -32,6 +32,16 @@ CACHES = {
 # override_settings.
 STAFF_SESSION_COOKIE_NAME = SESSION_COOKIE_NAME
 
+# The staff second factor is off for the whole suite, because thousands of
+# existing tests sign a staff member in with force_login. The tests that prove
+# the second factor turn it on with override_settings (D103, decision 10).
+STAFF_TWO_FACTOR_REQUIRED = False
+
+# The admin stays at its friendly path in the tests; the production refusal is
+# tested by reading the production settings file, and the probe by overriding
+# this value in one test (D103).
+ADMIN_URL_PATH = "admin/"
+
 # The fake gateway is allowed in tests, so no test ever touches the network.
 # Each test still chooses its provider through override_settings.
 PAYMENT_ALLOW_FAKE_GATEWAY = True

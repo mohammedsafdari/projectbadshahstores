@@ -111,6 +111,17 @@ class User(AbstractBaseUser, PermissionsMixin):
     # part of the session hash, so bumping it invalidates the other sessions
     # without deleting any session row.
     session_epoch = models.PositiveIntegerField(default=0)
+    # The end of the window in which a staff account may still sign in with a
+    # password alone to set its authenticator app up (D103). Null means the
+    # window is closed, which is the normal state of a working account.
+    two_factor_enrol_until = models.DateTimeField(
+        "2FA enrolment open until",
+        null=True,
+        blank=True,
+    )
+    # True for a staff account the owner created or reset: the staff member
+    # must choose a new password before any other screen answers (D103).
+    must_change_password = models.BooleanField("must change password", default=False)
     role = models.CharField(
         "role",
         max_length=10,

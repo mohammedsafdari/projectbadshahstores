@@ -42,9 +42,16 @@ SCOPE_ACCOUNT_PASSWORD = "account-password"  # noqa: S105 - a scope name, not a 
 SCOPE_ACCOUNT_EMAIL = "account-email"
 SCOPE_STEP_UP = "step-up"
 
+# The staff login POST: one counter per address, so a spread of wrong passwords
+# and wrong codes from one machine stops after thirty tries (D103).
+SCOPE_STAFF_LOGIN = "staff-login"
+
 # Thirty tries an hour on each of those pages: far above a real customer's
 # worst day, far below a useful guessing rate.
 ACCOUNT_TRIES_PER_HOUR = 30
+
+# The staff login allows the same thirty an hour per address (D103).
+STAFF_LOGIN_TRIES_PER_HOUR = 30
 
 # One hour: the key expires by itself at the end of its own window.
 WINDOW_SECONDS = 3600

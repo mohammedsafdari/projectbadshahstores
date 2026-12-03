@@ -27,6 +27,8 @@ from django.views.decorators.http import require_http_methods
 
 from apps.accounts.capabilities import Capability, has_capability
 from apps.accounts.models import User
+from apps.accounts.staff_two_factor import EVENT_COST_UPLOAD, EVENT_EXPORT
+from apps.core.security_log import record_security_event
 from apps.orders.staff_views import staff_nav, staff_required
 from apps.reports import csv_output
 from apps.reports.cost_prices import (
@@ -86,8 +88,17 @@ def _page_context(user: User, request: HttpRequest, period: DateRange) -> dict[s
     }
 
 
-def _csv_response(filename: str) -> HttpResponse:
-    """A download response with a plain ASCII file name."""
+def _csv_response(request: HttpRequest, filename: str) -> HttpResponse:
+    """A download response with a plain ASCII file name.
+
+    Every staff export writes one durable security event (D103): the file name
+    is the only detail, so the owner can see who took a copy of which report.
+    """
+    record_security_event(
+        EVENT_EXPORT,
+        user=getattr(request.user, "pk", "-"),
+        report=filename,
+    )
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
@@ -154,7 +165,7 @@ def sales_csv(request: HttpRequest) -> HttpResponse:
     period = _period(request)
     if not period.ok:
         return _bad_range(request, period, "reports_sales")
-    response = _csv_response(_filename("sales", period))
+    response = _csv_response(request, _filename("sales", period))
     csv_output.write_sales_csv(sales_reports(user, period), response)
     return response
 
@@ -184,7 +195,7 @@ def own_brand_csv(request: HttpRequest) -> HttpResponse:
     period = _period(request)
     if not period.ok:
         return _bad_range(request, period, "reports_own_brand")
-    response = _csv_response(_filename("own-brand", period))
+    response = _csv_response(request, _filename("own-brand", period))
     csv_output.write_own_brand_csv(own_brand_report(user, period), response)
     return response
 
@@ -216,7 +227,7 @@ def gst_csv(request: HttpRequest) -> HttpResponse:
     period = _period(request)
     if not period.ok:
         return _bad_range(request, period, "reports_gst")
-    response = _csv_response(_filename("gst", period))
+    response = _csv_response(request, _filename("gst", period))
     csv_output.write_gst_csv(gst_report(user, period), response)
     return response
 
@@ -246,7 +257,7 @@ def cod_credit_csv(request: HttpRequest) -> HttpResponse:
     period = _period(request)
     if not period.ok:
         return _bad_range(request, period, "reports_cod_credit")
-    response = _csv_response(_filename("cod-and-credit", period))
+    response = _csv_response(request, _filename("cod-and-credit", period))
     csv_output.write_cod_credit_csv(cod_and_credit_report(user, period), response)
     return response
 
@@ -276,7 +287,7 @@ def stock_valuation_page(request: HttpRequest) -> HttpResponse:
 def stock_valuation_csv(request: HttpRequest) -> HttpResponse:
     """The stock valuation as a CSV file."""
     user = _current_user(request)
-    response = _csv_response(_filename("stock-valuation"))
+    response = _csv_response(request, _filename("stock-valuation"))
     csv_output.write_valuation_csv(stock_valuation_report(user), response)
     return response
 
@@ -306,7 +317,7 @@ def search_words_csv(request: HttpRequest) -> HttpResponse:
     period = _period(request)
     if not period.ok:
         return _bad_range(request, period, "reports_search_words")
-    response = _csv_response(_filename("search-words", period))
+    response = _csv_response(request, _filename("search-words", period))
     csv_output.write_search_words_csv(search_words_report(user, period), response)
     return response
 
@@ -401,6 +412,11 @@ def _apply_upload(request: HttpRequest, user: User) -> HttpResponse:
         return _render_upload(request, user, plan=plan_cost_prices(raw, actor=user))
 
     request.session.pop(COST_SESSION_KEY, None)
+    record_security_event(
+        EVENT_COST_UPLOAD,
+        user=user.pk,
+        detail=f"updated={result.updated}",
+    )
     messages.success(
         request,
         APPLIED % {"updated": result.updated, "unchanged": result.unchanged},

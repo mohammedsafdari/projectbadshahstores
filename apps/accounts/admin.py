@@ -20,6 +20,7 @@ from apps.accounts.capabilities import (
 )
 from apps.accounts.capability_services import RoleCapabilityError, set_role_capabilities
 from apps.accounts.models import RoleCapability, User
+from apps.accounts.staff_two_factor import enrolment_deadline, reset_staff_two_factor
 from apps.accounts.verification import invalidate_email_codes
 from apps.core.phone import normalise_phone
 
@@ -160,6 +161,12 @@ class UserAdmin(BaseUserAdmin):
             "Important dates",
             {"fields": ("created_at", "updated_at", "phone_verified_at", "email_verified_at")},
         ),
+        (
+            # The second factor is reset with the action below, never typed:
+            # the window is read-only and the flag is cleared by the reset (D103).
+            "Staff security",
+            {"fields": ("must_change_password", "two_factor_enrol_until")},
+        ),
     )
 
     add_fieldsets = (
@@ -183,7 +190,13 @@ class UserAdmin(BaseUserAdmin):
         ),
     )
 
-    readonly_fields = ("created_at", "updated_at", "phone_verified_at", "email_verified_at")
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "phone_verified_at",
+        "email_verified_at",
+        "two_factor_enrol_until",
+    )
 
     def get_readonly_fields(self, request, obj=None):
         if request.user.is_superuser:
@@ -204,7 +217,33 @@ class UserAdmin(BaseUserAdmin):
             return add_fieldsets
         return super().get_fieldsets(request, obj)
 
+    @admin.action(description="Reset two-factor authentication")
+    def reset_two_factor(self, request, queryset):
+        """Remove a staff member's devices and open a fresh 24-hour window.
+
+        The owner is the only person who may run it; the reset also ends that
+        person's open sessions and writes one audit row and one event (D103).
+        """
+        actor = request.user
+        if not _can_manage_capabilities(actor):
+            messages.error(request, "Only the owner can reset two-factor authentication.")
+            return
+        changed = 0
+        # ``queryset.filter(is_staff=True)`` skips a customer row by mistake:
+        # a customer has no second factor to reset.
+        for user in queryset.filter(is_staff=True):
+            reset_staff_two_factor(actor=cast(User, actor), user=user)
+            changed += 1
+        messages.success(request, f"Reset two-factor authentication for {changed} account(s).")
+
     def save_model(self, request, obj, form, change):
+        # A staff account the owner creates starts with a forced password change
+        # and a 24-hour window to set up its app (D103, decision 8): the owner
+        # hands over a first password, and the person chooses their own and
+        # enrols before any screen answers.
+        if not change and obj.is_staff:
+            obj.must_change_password = True
+            obj.two_factor_enrol_until = enrolment_deadline()
         # A changed contact detail must be verified again (D71). The verified
         # times are read-only, so the form can never set them directly.
         if "phone" in form.changed_data:

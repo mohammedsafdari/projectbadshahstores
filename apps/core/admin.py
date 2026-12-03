@@ -17,7 +17,7 @@ from .audit import (
     record_shop_settings_change,
     snapshot_shop_settings_from_db,
 )
-from .models import AuditLog, ShopSettings
+from .models import AuditLog, SecurityEvent, ShopSettings
 
 
 # Mapping and Sequence are read-only types, so a dict[str, list[str]] is
@@ -146,3 +146,44 @@ class ShopSettingsAdmin(admin.ModelAdmin):
             old=old,
             note="Shop settings (admin)",
         )
+
+
+def may_read_security_events(user: object) -> bool:
+    """True for an active staff superuser or OWNER only (D103)."""
+    from apps.accounts.models import User
+
+    if not isinstance(user, User):
+        return False
+    return user.is_active and user.is_staff and (user.is_superuser or user.role == User.ROLE_OWNER)
+
+
+@admin.register(SecurityEvent)
+class SecurityEventAdmin(admin.ModelAdmin):
+    """The security trail: newest first, filterable, and read-only (D103).
+
+    The list answers one question for the owner: what has happened on the staff
+    side? Nobody can add, change or delete a row here; only
+    ``record_security_event`` writes them. Slice 62 adds the nightly purge.
+    """
+
+    list_display = ("created_at", "event", "user", "detail")
+    list_filter = ("event",)
+    search_fields = ("event", "detail")
+    ordering = ("-created_at", "-id")
+    date_hierarchy = "created_at"
+    list_per_page = 50
+
+    def has_module_permission(self, request: HttpRequest) -> bool:
+        return may_read_security_events(request.user)
+
+    def has_view_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return may_read_security_events(request.user)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return False
