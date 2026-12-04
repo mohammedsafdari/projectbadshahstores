@@ -246,6 +246,12 @@ ROUTES: dict[str, RouteAccess] = {
     "staff_mark_delivered": _staff_action(Capability.DELIVER_COD),
     "staff_send_refund": _staff_action(Capability.REFUND_PAYMENTS),
     "staff_mark_refunded_by_hand": _staff_action(Capability.REFUND_PAYMENTS),
+    # -- apps/core/approval_urls.py: the second pair of eyes (D104) --------
+    # The queue shows every requester's amount, so only an approver may open
+    # it; a packer or a delivery account is refused with the 403 page.
+    "staff_approvals": _staff_page(Capability.APPROVE_SENSITIVE),
+    "staff_approval_approve": _staff_action(Capability.APPROVE_SENSITIVE),
+    "staff_approval_reject": _staff_action(Capability.APPROVE_SENSITIVE),
     # -- apps/reports/urls.py: every report and its CSV download -----------
     "reports_index": _staff_page(Capability.VIEW_REPORTS),
     "reports_sales": _staff_page(Capability.VIEW_REPORTS),

@@ -46,6 +46,10 @@
         {% if show_reports %}
           <a href="{% url 'reports_index' %}" class="rounded border border-gray-400 bg-white px-4 py-3 font-medium">{% translate "Reports" %}</a>
         {% endif %}
+        {# The queue of large actions waiting for a second person, with its count (D104). #}
+        {% if can_approve %}
+          <a href="{% url 'staff_approvals' %}" class="rounded border border-gray-400 bg-white px-4 py-3 font-medium">{% translate "Approvals" %}{% if pending_approvals %} ({{ pending_approvals }}){% endif %}</a>
+        {% endif %}
       </nav>
     </div>
   </header>

@@ -1,0 +1,368 @@
+{
+  "tests": [
+    "apps/accounts/tests/test_staff_rights_matrix.py",
+    "apps/accounts/tests/test_admin_non_owner_access.py",
+    "apps/accounts/tests/test_owner_protection.py",
+    "apps/core/tests/test_approvals.py",
+    "apps/core/tests/test_approval_screens.py",
+    "apps/core/tests/test_bulk_read.py",
+    "apps/payments/tests/test_refund_approval_gate.py",
+    "apps/payments/tests/test_refund_by_hand_gate.py",
+    "apps/credit/tests/test_credit_payment_gate.py",
+    "apps/credit/tests/test_credit_limit_gate.py",
+    "apps/inventory/tests/test_stock_writeoff_gate.py",
+    "tests/test_route_inventory.py"
+  ],
+  "mutations": [
+    {
+      "id": "59b-01",
+      "file": "apps/core/approvals.py",
+      "old": "    return recent_sensitive_total(requester, now=now) + amount >= limit",
+      "new": "    return False",
+      "note": "the 24-hour sum is ignored, so a large payment can be split into small ones"
+    },
+    {
+      "id": "59b-02",
+      "file": "apps/core/approvals.py",
+      "old": "    if amount >= limit:",
+      "new": "    if amount > limit:",
+      "note": "the threshold is exclusive, so an amount exactly at it needs nobody"
+    },
+    {
+      "id": "59b-03",
+      "file": "apps/core/approvals.py",
+      "old": "    if is_owner(actor):",
+      "new": "    if False:",
+      "note": "the owner is queued like everyone else"
+    },
+    {
+      "id": "59b-04",
+      "file": "apps/core/approvals.py",
+      "old": "    return bool(user.is_superuser or user.role == User.ROLE_OWNER)",
+      "new": "    return True",
+      "note": "every staff account is treated as the owner and acts alone"
+    },
+    {
+      "id": "59b-05",
+      "file": "apps/core/approvals.py",
+      "old": "        if request.requester_id == approver.pk:",
+      "new": "        if False:",
+      "note": "the requester may approve their own request"
+    },
+    {
+      "id": "59b-06",
+      "file": "apps/core/approvals.py",
+      "old": "        if not has_capability(approver, Capability.APPROVE_SENSITIVE) or not has_capability(\n            approver, request.capability\n        ):",
+      "new": "        if False:",
+      "note": "an approver without the action's own capability may approve"
+    },
+    {
+      "id": "59b-07",
+      "file": "apps/core/approvals.py",
+      "old": "        request = ApprovalRequest.objects.select_for_update().filter(pk=request_id).first()\n        if request is None:\n            raise ApprovalNotFoundError(\"Approval request not found.\")\n        if request.state != ApprovalRequest.State.PENDING:\n            raise ApprovalStateError(\"This request is not waiting for approval.\")\n\n        if request.requester_id == approver.pk:",
+      "new": "        request = ApprovalRequest.objects.filter(pk=request_id).first()\n        if request is None:\n            raise ApprovalNotFoundError(\"Approval request not found.\")\n        if request.state != ApprovalRequest.State.PENDING:\n            raise ApprovalStateError(\"This request is not waiting for approval.\")\n\n        if request.requester_id == approver.pk:",
+      "note": "the row is read without a lock, so two approvers run the action twice"
+    },
+    {
+      "id": "59b-08",
+      "file": "apps/core/approvals.py",
+      "old": "        if request.state != ApprovalRequest.State.PENDING:\n            raise ApprovalStateError(\"This request is not waiting for approval.\")\n\n        if request.requester_id == approver.pk:",
+      "new": "        if request.requester_id == approver.pk:",
+      "note": "an already decided request can be approved again"
+    },
+    {
+      "id": "59b-09",
+      "file": "apps/core/approvals.py",
+      "old": "        if refund.amount != request.amount:\n            # The amount changed between asking and approving (a fee change, a\n            # second partial refund): the approval no longer covers it.\n            raise ApprovalFailedError(\"The refund amount changed.\")",
+      "new": "",
+      "note": "the re-check of the refund amount is skipped, so a bigger refund runs on the old approval"
+    },
+    {
+      "id": "59b-10",
+      "file": "apps/core/approvals.py",
+      "old": "            request.state = ApprovalRequest.State.FAILED",
+      "new": "            request.state = ApprovalRequest.State.APPROVED",
+      "note": "a request whose re-check failed is still marked as run"
+    },
+    {
+      "id": "59b-11",
+      "file": "apps/core/approvals.py",
+      "old": "        if request.expires_at <= moment:",
+      "new": "        if False:",
+      "note": "an expired request can still be approved and run"
+    },
+    {
+      "id": "59b-12",
+      "file": "apps/core/approvals.py",
+      "old": "    if not cleaned:\n        raise ApprovalError(\"A rejection needs a short reason.\")",
+      "new": "    if False:\n        raise ApprovalError(\"A rejection needs a short reason.\")",
+      "note": "a rejection needs no reason"
+    },
+    {
+      "id": "59b-13",
+      "file": "apps/core/approvals.py",
+      "old": "APPROVAL_EXPIRY = timedelta(hours=48)",
+      "new": "APPROVAL_EXPIRY = timedelta(hours=480)",
+      "note": "a request stays approvable for twenty days instead of two"
+    },
+    {
+      "id": "59b-14",
+      "file": "apps/core/approvals.py",
+      "old": "    return ShopSettings.load().sensitive_action_threshold",
+      "new": "    return Decimal(\"2000.00\")",
+      "note": "the owner's threshold field is ignored in favour of a constant"
+    },
+    {
+      "id": "59b-15",
+      "file": "apps/core/approvals.py",
+      "old": "            expires_at__lte=moment,",
+      "new": "            expires_at__gte=moment,",
+      "note": "the nightly run expires the young requests and leaves the old ones pending"
+    },
+    {
+      "id": "59b-16",
+      "file": "apps/core/approvals.py",
+      "old": "        changes[\"approved_by\"] = [None, approver.pk]",
+      "new": "        changes[\"approved_by\"] = [None, None]",
+      "note": "the audit row no longer names the approver"
+    },
+    {
+      "id": "59b-17",
+      "file": "apps/core/approvals.py",
+      "old": "        f\"Request {request.pk} ({request.get_kind_display()}) for Rs {request.amount} \"",
+      "new": "        f\"Request {request.pk} ({request.get_kind_display()}) for {request.requester.phone} \"\n        f\"Rs {request.amount} \"",
+      "note": "the owner's email carries a phone number"
+    },
+    {
+      "id": "59b-18",
+      "file": "apps/core/approvals.py",
+      "old": "    if cache.get(EMAIL_CACHE_KEY):\n        return",
+      "new": "    if False:\n        return",
+      "note": "every request sends its own email, with no ten-minute cooldown"
+    },
+    {
+      "id": "59b-19",
+      "file": "apps/core/approvals.py",
+      "old": "            queue_request(error.request)\n            raise",
+      "new": "            raise",
+      "note": "the gate raises but no request is ever stored"
+    },
+    {
+      "id": "59b-20",
+      "file": "apps/core/approvals.py",
+      "old": "    if kind in (ApprovalRequest.Kind.REFUND, ApprovalRequest.Kind.REFUND_BY_HAND) and (",
+      "new": "    if False and (",
+      "note": "a retry of an approved refund queues a second request"
+    },
+    {
+      "id": "59b-21",
+      "file": "apps/core/approvals.py",
+      "old": "    return ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).count()",
+      "new": "    return ApprovalRequest.objects.count()",
+      "note": "the header count includes decided requests"
+    },
+    {
+      "id": "59b-22",
+      "file": "apps/orders/staff_views.py",
+      "old": "        \"pending_approvals\": pending_count() if can_approve else 0,",
+      "new": "        \"pending_approvals\": pending_count(),",
+      "note": "every staff account sees the pending count, even one who may not approve"
+    },
+    {
+      "id": "59b-23",
+      "file": "apps/payments/refunds.py",
+      "old": "        request_or_allow(\n            actor=gated_actor,\n            kind=ApprovalRequest.Kind.REFUND,",
+      "new": "        request_or_allow(\n            actor=None,\n            kind=ApprovalRequest.Kind.REFUND,",
+      "note": "starting a refund loses its gate"
+    },
+    {
+      "id": "59b-24",
+      "file": "apps/payments/refunds.py",
+      "old": "            request_or_allow(\n                actor=actor,\n                kind=ApprovalRequest.Kind.REFUND,",
+      "new": "            request_or_allow(\n                actor=None,\n                kind=ApprovalRequest.Kind.REFUND,",
+      "note": "retrying a failed refund loses its gate"
+    },
+    {
+      "id": "59b-25",
+      "file": "apps/payments/refunds.py",
+      "old": "        request_or_allow(\n            actor=actor,\n            kind=ApprovalRequest.Kind.REFUND_BY_HAND,",
+      "new": "        request_or_allow(\n            actor=None,\n            kind=ApprovalRequest.Kind.REFUND_BY_HAND,",
+      "note": "marking a refund paid by hand loses its gate"
+    },
+    {
+      "id": "59b-26",
+      "file": "apps/credit/services.py",
+      "old": "        request_or_allow(\n            actor=actor,\n            kind=ApprovalRequest.Kind.CREDIT_PAYMENT,",
+      "new": "        request_or_allow(\n            actor=None,\n            kind=ApprovalRequest.Kind.CREDIT_PAYMENT,",
+      "note": "recording a credit payment loses its gate"
+    },
+    {
+      "id": "59b-27",
+      "file": "apps/credit/services.py",
+      "old": "            request_or_allow(\n                actor=actor,\n                kind=ApprovalRequest.Kind.CREDIT_LIMIT,",
+      "new": "            request_or_allow(\n                actor=None,\n                kind=ApprovalRequest.Kind.CREDIT_LIMIT,",
+      "note": "raising a credit limit loses its gate"
+    },
+    {
+      "id": "59b-28",
+      "file": "apps/credit/services.py",
+      "old": "                amount=value - old_limit,",
+      "new": "                amount=value,",
+      "note": "the whole new limit is the gated amount instead of the increase"
+    },
+    {
+      "id": "59b-29",
+      "file": "apps/inventory/services.py",
+      "old": "            request_or_allow(\n                actor=created_by,\n                kind=ApprovalRequest.Kind.STOCK_WRITEOFF,\n                amount=_writeoff_value(locked, change),",
+      "new": "            request_or_allow(\n                actor=None,\n                kind=ApprovalRequest.Kind.STOCK_WRITEOFF,\n                amount=_writeoff_value(locked, change),",
+      "note": "a negative stock adjustment loses its gate"
+    },
+    {
+      "id": "59b-30",
+      "file": "apps/inventory/services.py",
+      "old": "            actor=created_by,\n            kind=ApprovalRequest.Kind.STOCK_WRITEOFF,\n            amount=_writeoff_value(locked, -qty),",
+      "new": "            actor=None,\n            kind=ApprovalRequest.Kind.STOCK_WRITEOFF,\n            amount=_writeoff_value(locked, -qty),",
+      "note": "a damage entry loses its gate"
+    },
+    {
+      "id": "59b-31",
+      "file": "apps/inventory/services.py",
+      "old": "            request_or_allow(\n                actor=created_by,\n                kind=ApprovalRequest.Kind.STOCK_WRITEOFF,\n                amount=_writeoff_value(locked, difference),",
+      "new": "            request_or_allow(\n                actor=None,\n                kind=ApprovalRequest.Kind.STOCK_WRITEOFF,\n                amount=_writeoff_value(locked, difference),",
+      "note": "a stock count shortfall loses its gate"
+    },
+    {
+      "id": "59b-32",
+      "file": "apps/accounts/admin_access.py",
+      "old": "        (\"inventory\", \"supplier\"),",
+      "new": "        (\"inventory\", \"supplier\"),\n        (\"accounts\", \"user\"),",
+      "note": "a non-owner may open the user list in the admin"
+    },
+    {
+      "id": "59b-33",
+      "file": "apps/accounts/admin_access.py",
+      "old": "    def has_view_permission(self, request: HttpRequest, obj: object = None) -> bool:\n        return is_owner_user(request.user)",
+      "new": "    def has_view_permission(self, request: HttpRequest, obj: object = None) -> bool:\n        return True",
+      "note": "every signed-in staff account may view an owner-only admin model"
+    },
+    {
+      "id": "59b-34",
+      "file": "apps/accounts/owner_protection.py",
+      "old": "    if deactivating:\n        _refuse(actor, user, \"deactivate\")",
+      "new": "    if False:\n        _refuse(actor, user, \"deactivate\")",
+      "note": "the last owner can be deactivated"
+    },
+    {
+      "id": "59b-35",
+      "file": "apps/accounts/owner_protection.py",
+      "old": "    if demoting:\n        _refuse(actor, user, \"demote\")",
+      "new": "    if False:\n        _refuse(actor, user, \"demote\")",
+      "note": "the last owner can be demoted"
+    },
+    {
+      "id": "59b-36",
+      "file": "apps/accounts/owner_protection.py",
+      "old": "        bump_session_epoch(locked)",
+      "new": "        _ = locked.pk",
+      "note": "a role change leaves the person's open session working"
+    },
+    {
+      "id": "59b-37",
+      "file": "apps/accounts/owner_protection.py",
+      "old": "    if actor is not None and actor.pk == user.pk and is_last_owner(user):",
+      "new": "    if False:",
+      "note": "the last owner may reset their own devices into a lock-out"
+    },
+    {
+      "id": "59b-38",
+      "file": "apps/accounts/capabilities.py",
+      "old": "            Capability.VIEW_ORDERS,\n            Capability.START_PACKING,\n            Capability.SEND_OUT,",
+      "new": "            Capability.VIEW_ORDERS,\n            Capability.START_PACKING,\n            Capability.SEND_OUT,\n            Capability.REFUND_PAYMENTS,",
+      "note": "a PACKER gains the right to refund payments"
+    },
+    {
+      "id": "59b-39",
+      "file": "apps/accounts/capabilities.py",
+      "old": "    ROLE_DELIVERY: frozenset({Capability.DELIVER_COD}),",
+      "new": "    ROLE_DELIVERY: frozenset({Capability.DELIVER_COD, Capability.APPROVE_SENSITIVE}),",
+      "note": "a DELIVERY account may approve sensitive actions"
+    },
+    {
+      "id": "59b-40",
+      "file": "apps/accounts/capabilities.py",
+      "old": "    ROLE_MEMBER: frozenset(),",
+      "new": "    ROLE_MEMBER: frozenset({Capability.VIEW_ORDERS}),",
+      "note": "a MEMBER keeps one capability"
+    },
+    {
+      "id": "59b-41",
+      "file": "apps/core/bulk_read.py",
+      "old": "CUSTOMER_READ_LIMIT = 60",
+      "new": "CUSTOMER_READ_LIMIT = 600",
+      "note": "a bulk read needs ten times the reads before it is recorded"
+    },
+    {
+      "id": "59b-42",
+      "file": "apps/core/bulk_read.py",
+      "old": "WINDOW_SECONDS = 3600",
+      "new": "WINDOW_SECONDS = 36000",
+      "note": "the bulk-read window is ten hours, so the hour key is wrong"
+    },
+    {
+      "id": "59b-43",
+      "file": "apps/core/approval_views.py",
+      "old": "@staff_required(Capability.APPROVE_SENSITIVE)\n@require_http_methods([\"GET\"])\n@never_cache\ndef approvals_page(",
+      "new": "@staff_required(Capability.VIEW_ORDERS)\n@require_http_methods([\"GET\"])\n@never_cache\ndef approvals_page(",
+      "note": "any packer may open the Approvals page"
+    },
+    {
+      "id": "59b-44",
+      "file": "apps/core/approval_views.py",
+      "old": "@staff_required(Capability.APPROVE_SENSITIVE)\n@require_POST\n@never_cache\ndef approve_view(",
+      "new": "@staff_required(Capability.VIEW_ORDERS)\n@require_POST\n@never_cache\ndef approve_view(",
+      "note": "any packer may post the approve button"
+    },
+    {
+      "id": "59b-45",
+      "file": "apps/core/admin.py",
+      "old": "    def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:\n        return False\n\n    def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:\n        return False\n\n    def get_readonly_fields(self, request: HttpRequest, obj: object = None) -> list[str]:\n        return [field.name for field in self.model._meta.fields]",
+      "new": "    def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:\n        return True\n\n    def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:\n        return False\n\n    def get_readonly_fields(self, request: HttpRequest, obj: object = None) -> list[str]:\n        return [field.name for field in self.model._meta.fields]",
+      "note": "the ApprovalRequest rows are editable in the admin"
+    },
+    {
+      "id": "59b-46",
+      "file": "apps/core/models.py",
+      "old": "        default=Decimal(\"2000.00\"),",
+      "new": "        default=Decimal(\"200.00\"),",
+      "note": "the default threshold is a tenth of the agreed Rs 2,000"
+    },
+    {
+      "id": "59b-47",
+      "file": "apps/core/tasks.py",
+      "old": "    from apps.core.approvals import expire_requests\n\n    return expire_requests()",
+      "new": "    from apps.core.approvals import expire_requests\n\n    return 0",
+      "note": "the nightly task never expires anything"
+    },
+    {
+      "id": "59b-48",
+      "file": "apps/core/approvals.py",
+      "old": "    if not _is_staff_account(actor):",
+      "new": "    if False:",
+      "note": "a customer placing their own action is treated as staff"
+    },
+    {
+      "id": "59b-49",
+      "file": "apps/core/approvals.py",
+      "old": "    if not has_capability(actor, capability):",
+      "new": "    if False:",
+      "note": "the service no longer checks the action's own capability"
+    },
+    {
+      "id": "59b-50",
+      "file": "apps/core/approvals.py",
+      "old": "        state=ApprovalRequest.State.APPROVED,\n        decider=actor,",
+      "new": "        state=ApprovalRequest.State.PENDING,\n        decider=actor,",
+      "note": "the below-threshold record is left pending, so the 24-hour sum never sees it"
+    }
+  ]
+}

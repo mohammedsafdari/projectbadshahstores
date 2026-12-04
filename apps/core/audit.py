@@ -149,6 +149,9 @@ AUDITED_SHOP_SETTINGS_FIELDS: tuple[str, ...] = (
     "otp_phone_daily_cap",
     "otp_shop_daily_ceiling",
     "otp_codes_paused",
+    # The approval threshold decides when a second person is needed, so a change
+    # to it is audited like every other money setting (D104).
+    "sensitive_action_threshold",
 )
 
 SHOP_SETTINGS_UPDATE_ACTION = "SHOP_SETTINGS_UPDATE"

@@ -19,6 +19,7 @@ from django.utils.html import format_html_join
 
 from apps.accounts.capabilities import Capability, has_capability
 from apps.accounts.models import User
+from apps.core.approvals import ApprovalRequired, queued_message
 
 from .forms import AdjustStockForm, CountStockForm, ReceiveStockForm, RecordDamageForm
 from .models import ExpiringLot, InventoryMovement, StockItem, Supplier
@@ -331,6 +332,10 @@ class StockItemAdmin(admin.ModelAdmin):
         if request.method == "POST" and form.is_valid():
             try:
                 message = apply(obj, form.cleaned_data, user)
+            except ApprovalRequired:
+                # A large write-off became a request for a second person (D104);
+                # nothing was written to the ledger.
+                form.add_error(None, queued_message())
             except InventoryError as error:
                 # Nothing was written: the service rolls back its own transaction.
                 form.add_error(None, str(error))

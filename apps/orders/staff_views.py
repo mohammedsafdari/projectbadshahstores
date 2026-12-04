@@ -32,6 +32,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from apps.accounts.capabilities import Capability, has_capability
 from apps.accounts.models import User
 from apps.accounts.staff_two_factor import EVENT_FORBIDDEN
+from apps.core.approvals import pending_count
 from apps.core.security_log import record_security_event
 from apps.inventory.services import InsufficientStockError
 from apps.orders.invoice_pdf import invoice_pdf_response, money_text, quantity_text
@@ -126,12 +127,17 @@ def staff_required(
     return decorator
 
 
-def staff_nav(user: User) -> dict[str, bool]:
-    """The screens this user may open, for the staff header (D75)."""
+def staff_nav(user: User) -> dict[str, Any]:
+    """The screens this user may open, for the staff header (D75, D104)."""
+    can_approve = has_capability(user, Capability.APPROVE_SENSITIVE)
     return {
         "can_view_orders": has_capability(user, Capability.VIEW_ORDERS),
         "can_deliver": has_capability(user, Capability.DELIVER_COD),
         "can_view_credit": has_capability(user, Capability.VIEW_CREDIT_DUES),
+        # The header's Approvals link carries the number waiting, which is the
+        # "staff home shows the count" of D104.
+        "can_approve": can_approve,
+        "pending_approvals": pending_count() if can_approve else 0,
     }
 
 
@@ -269,7 +275,7 @@ def order_list(request: HttpRequest) -> HttpResponse:
     )
 
 
-def _nav_for(user: User) -> dict[str, bool]:
+def _nav_for(user: User) -> dict[str, Any]:
     """A thin alias so the header flags have one name in every context."""
     return staff_nav(user)
 

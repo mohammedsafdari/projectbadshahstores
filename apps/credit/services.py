@@ -18,8 +18,11 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from apps.accounts.capabilities import Capability
 from apps.accounts.models import User
+from apps.core.approvals import queue_when_refused, request_or_allow
 from apps.core.audit import record_change
+from apps.core.models import ApprovalRequest
 from apps.orders.models import Order
 
 from .models import CreditAccount, CreditEntry
@@ -94,8 +97,20 @@ def _locked_account(user_id: int, *, require_active: bool) -> CreditAccount:
     return account
 
 
-def set_credit_limit(user: User, limit: Decimal | int, *, actor: User | None) -> CreditAccount:
-    """Set the limit, creating the account with a zero balance if it is missing."""
+@queue_when_refused
+def set_credit_limit(
+    user: User,
+    limit: Decimal | int,
+    *,
+    actor: User | None,
+    approval: ApprovalRequest | None = None,
+) -> CreditAccount:
+    """Set the limit, creating the account with a zero balance if it is missing.
+
+    Raising a limit is a sensitive action (D104). The amount gated is the
+    increase, not the new limit, because that is the extra money the shop is
+    willing to lose; a lower or unchanged limit is not a raise and runs.
+    """
     value = _clean_amount(limit, field="credit limit")
     if value < 0:
         raise InvalidCreditAmountError("The credit limit cannot be negative.")
@@ -110,6 +125,24 @@ def set_credit_limit(user: User, limit: Decimal | int, *, actor: User | None) ->
                 "before getting credit."
             )
         account = CreditAccount.objects.select_for_update().filter(user=user).first()
+        old_limit = account.credit_limit if account is not None else ZERO
+        if value > old_limit:
+            # Only a raise needs a second person; a reduction never does.
+            request_or_allow(
+                actor=actor,
+                kind=ApprovalRequest.Kind.CREDIT_LIMIT,
+                amount=value - old_limit,
+                capability=Capability.RECORD_CREDIT_PAYMENT,
+                subject_type="credit.creditaccount",
+                subject_id=account.pk if account is not None else user.pk,
+                parameters={
+                    "account_id": account.pk if account is not None else None,
+                    "user_id": user.pk,
+                    "limit": str(value),
+                },
+                note="Credit limit raised",
+                approval=approval,
+            )
         if account is None:
             account = CreditAccount.objects.create(user=user, credit_limit=value)
             # Creating an account changes the limit from an implicit zero.
@@ -279,6 +312,7 @@ def reverse_order_charge(
         return entry
 
 
+@queue_when_refused
 def record_payment(
     user: User,
     amount: Decimal | int,
@@ -289,12 +323,16 @@ def record_payment(
     note: str = "",
     actor: User | None,
     now: datetime | None = None,
+    approval: ApprovalRequest | None = None,
 ) -> CreditEntry:
     """Record a payment received by staff; the stored amount is negative.
 
-    The amount must be positive and no more than the current balance, so a
+        The amount must be positive and no more than the current balance, so a
     typo cannot create a negative balance. A refund or an overpayment is an
-    ``ADJUSTMENT`` instead (D67 point 8).
+        ``ADJUSTMENT`` instead (D67 point 8).
+
+        A payment reduces what a customer owes, so at or above the shop's threshold
+        it needs a second person (D104).
     """
     resolved_now = now if now is not None else timezone.now()
     value = _clean_amount(amount, field="payment amount")
@@ -314,6 +352,27 @@ def record_payment(
         # A payment is allowed on a suspended account: money owed is still
         # collected. Only a new charge needs active credit (D67 point 7).
         account = _locked_account(user.pk, require_active=False)
+        # The gate sits after the balance read, so the amount it sees is the
+        # amount this payment really moves.
+        request_or_allow(
+            actor=actor,
+            kind=ApprovalRequest.Kind.CREDIT_PAYMENT,
+            amount=value,
+            capability=Capability.RECORD_CREDIT_PAYMENT,
+            subject_type="credit.creditaccount",
+            subject_id=account.pk,
+            parameters={
+                "account_id": account.pk,
+                "amount": str(value),
+                "mode": mode,
+                "entry_date": received_on.isoformat(),
+                "reference": reference,
+                "note": note,
+            },
+            note=note or "Credit payment",
+            approval=approval,
+            now=resolved_now,
+        )
         if value > account.balance:
             raise CreditLimitExceededError(
                 f"The payment is more than the outstanding balance {account.balance}."

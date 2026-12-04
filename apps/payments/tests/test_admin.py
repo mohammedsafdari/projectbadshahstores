@@ -33,14 +33,20 @@ def _manager():
     return UserFactory(is_staff=True, role=User.ROLE_MANAGER)
 
 
+def _owner():
+    # The payment and refund models are owner-only in the admin (D104); the
+    # webhook log stays readable to a manager.
+    return UserFactory(is_staff=True, role=User.ROLE_OWNER)
+
+
 def _member():
     return UserFactory(is_staff=True, role=User.ROLE_MEMBER)
 
 
-def test_a_manager_sees_the_payment_changelist() -> None:
+def test_the_owner_sees_the_payment_changelist() -> None:
     PaymentFactory()
     client = Client()
-    client.force_login(_manager())
+    client.force_login(_owner())
 
     response = client.get(reverse("admin:payments_payment_changelist"))
 
@@ -64,8 +70,8 @@ def test_a_member_without_the_capability_has_no_module_access() -> None:
     assert payment_admin.has_view_permission(request) is False
 
 
-def test_a_manager_has_view_permission_but_no_write_permission() -> None:
-    payment_admin, request = _admin_for(Payment, PaymentAdmin, _manager())
+def test_the_owner_has_view_permission_but_no_write_permission() -> None:
+    payment_admin, request = _admin_for(Payment, PaymentAdmin, _owner())
 
     assert payment_admin.has_view_permission(request) is True
     assert payment_admin.has_add_permission(request) is False
@@ -99,7 +105,7 @@ def test_the_webhook_readonly_fields_are_every_model_field() -> None:
 def test_the_payment_change_page_has_no_save_button() -> None:
     payment = PaymentFactory()
     client = Client()
-    client.force_login(_manager())
+    client.force_login(_owner())
 
     html = client.get(reverse("admin:payments_payment_change", args=[payment.pk])).content.decode()
 
@@ -109,7 +115,7 @@ def test_the_payment_change_page_has_no_save_button() -> None:
 def test_the_payment_search_finds_the_order_number() -> None:
     payment = PaymentFactory()
     client = Client()
-    client.force_login(_manager())
+    client.force_login(_owner())
 
     response = client.get(
         reverse("admin:payments_payment_changelist"),
@@ -134,10 +140,10 @@ def test_the_webhook_search_finds_the_event_id() -> None:
     assert webhook.event_id in response.content.decode()
 
 
-def test_a_manager_sees_the_refund_changelist() -> None:
+def test_the_owner_sees_the_refund_changelist() -> None:
     RefundFactory()
     client = Client()
-    client.force_login(_manager())
+    client.force_login(_owner())
 
     response = client.get(reverse("admin:payments_refund_changelist"))
 
@@ -145,7 +151,7 @@ def test_a_manager_sees_the_refund_changelist() -> None:
 
 
 def test_the_refund_admin_is_read_only() -> None:
-    refund_admin, request = _admin_for(Refund, RefundAdmin, _manager())
+    refund_admin, request = _admin_for(Refund, RefundAdmin, _owner())
 
     assert refund_admin.has_view_permission(request) is True
     assert refund_admin.has_add_permission(request) is False

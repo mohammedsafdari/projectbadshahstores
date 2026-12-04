@@ -19,6 +19,7 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.capabilities import Capability
 from apps.accounts.models import User
+from apps.core.approvals import ApprovalRequired, queued_message
 from apps.orders.services import OrderNotFoundError
 from apps.orders.staff_queries import get_staff_order
 from apps.orders.staff_views import staff_required
@@ -74,10 +75,14 @@ def send_refund_now(request: HttpRequest, order_number: str) -> HttpResponse:
         # A FAILED refund is never retried automatically (D78), so this
         # explicit staff action resets it first and then sends it.
         stored = (
-            retry_refund(refund.pk)
+            retry_refund(refund.pk, actor=user)
             if refund.status == Refund.Status.FAILED
             else send_refund(refund.pk)
         )
+    except ApprovalRequired:
+        # A large retry waits for a second person instead of sending (D104).
+        messages.info(request, queued_message())
+        return redirect("staff_order_detail", order_number=order.order_number)
     except RefundError as error:
         messages.error(request, str(error))
     else:
@@ -105,6 +110,9 @@ def mark_refunded_by_hand_view(request: HttpRequest, order_number: str) -> HttpR
             actor=user,
             note=request.POST.get("note", ""),
         )
+    except ApprovalRequired:
+        messages.info(request, queued_message())
+        return redirect("staff_order_detail", order_number=order.order_number)
     except RefundError as error:
         messages.error(request, str(error))
     else:

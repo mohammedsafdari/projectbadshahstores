@@ -35,6 +35,9 @@ urlpatterns = [
     # The reports sit under /staff/reports/ and must come before the wider
     # staff include, which starts with the empty pattern (D85).
     path("staff/reports/", include("apps.reports.urls")),
+    # The Approvals screen is its own include under the same prefix and must
+    # come before the wider staff include (D104).
+    path("staff/approvals/", include("apps.core.approval_urls")),
     # The staff screens also start with a fixed prefix (D79), so they come
     # before the empty storefront include too.
     path("staff/", include("apps.orders.staff_urls")),

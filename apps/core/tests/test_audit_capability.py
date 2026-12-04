@@ -37,12 +37,14 @@ def test_an_owner_can_read_the_audit_log() -> None:
     assert response.status_code == 200
 
 
-def test_a_manager_can_read_the_audit_log_by_default() -> None:
+def test_a_manager_cannot_read_the_audit_log_in_the_admin() -> None:
+    # D104: every admin model except four inventory ones is owner-only now, so
+    # the manager reads the trail through the staff screens, not the admin.
     AuditLogFactory()
 
     response = _client(_staff(User.ROLE_MANAGER)).get(reverse(LIST_URL))
 
-    assert response.status_code == 200
+    assert response.status_code == 403
 
 
 def test_a_packer_cannot_read_the_audit_log() -> None:
@@ -53,7 +55,9 @@ def test_a_packer_cannot_read_the_audit_log() -> None:
     assert response.status_code == 403
 
 
-def test_a_packer_can_read_it_after_audit_read_is_granted() -> None:
+def test_granting_audit_read_does_not_open_the_admin() -> None:
+    # The capability still gates nothing in the admin: the model is owner-only
+    # whatever the stored RoleCapability rows say (D104).
     AuditLogFactory()
     RoleCapability.objects.create(
         role=User.ROLE_PACKER,
@@ -63,12 +67,13 @@ def test_a_packer_can_read_it_after_audit_read_is_granted() -> None:
 
     response = _client(_staff(User.ROLE_PACKER)).get(reverse(LIST_URL))
 
-    assert response.status_code == 200
+    assert response.status_code == 403
 
 
-def test_a_manager_without_any_django_permission_can_read_it() -> None:
+def test_the_owner_without_any_django_permission_can_read_it() -> None:
+    # The owner needs no Django model permission (D104).
     entry = AuditLogFactory()
-    user = _staff(User.ROLE_MANAGER)
+    user = _staff(User.ROLE_OWNER)
     assert not user.user_permissions.exists()
     client = _client(user)
 
@@ -94,9 +99,9 @@ def test_the_audit_log_stays_read_only_for_everyone() -> None:
     assert entry.note == "original note"
 
 
-def test_the_audit_log_menu_entry_follows_the_capability() -> None:
+def test_the_audit_log_menu_entry_is_owner_only() -> None:
+    owner_html = _client(_staff(User.ROLE_OWNER)).get(reverse("admin:index")).content.decode()
     manager_html = _client(_staff(User.ROLE_MANAGER)).get(reverse("admin:index")).content.decode()
-    packer_html = _client(_staff(User.ROLE_PACKER)).get(reverse("admin:index")).content.decode()
 
-    assert reverse(LIST_URL) in manager_html
-    assert reverse(LIST_URL) not in packer_html
+    assert reverse(LIST_URL) in owner_html
+    assert reverse(LIST_URL) not in manager_html

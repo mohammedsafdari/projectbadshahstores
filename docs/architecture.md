@@ -234,6 +234,9 @@ Phase 8 is the security phase (D100): `docs/security_plan.md` is the plan, its s
 - **The route inventory** is `apps/core/route_access.py`: one entry per URL with its access class, whether it can write, its rate-limit scope and its CSRF state (D101). A route with no entry fails the suite, and `docs/security_audit.md` is the same list as a document, with the findings and the status of every gap in `docs/security_plan.md`.
 - **The security log** is one logger, `badshah.security`, written only through `apps.core.security_log.log_security_event`, which refuses any field named like a phone, an email, an address, a code, a token or a password (D102); it writes one line per event and no database row, and Slice 63 adds the storage and the alerts.
 
+- **The approval gate** is `apps/core/approvals.py`: every service that moves money or stock for a sensitive action calls it inside its own transaction, so no view, admin action or task can skip the second person (D104).
+- **The Approvals screen** is `apps/core/approval_views.py` at `/staff/approvals/`, behind `APPROVE_SENSITIVE`, with the Approve and Reject buttons as POST-only routes (D104).
+
 ## 10. Open items
 
 See `docs/open_questions.md`. Items that affect architecture are flagged there with who must answer.

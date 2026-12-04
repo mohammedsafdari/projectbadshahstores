@@ -30,6 +30,7 @@ from apps.cart.services import STATUS_OK, CartSummary, build_cart, clear_cart
 from apps.cart.stores import DbCartStore
 from apps.catalog.models import ProductVariant
 from apps.catalog.services import round_money
+from apps.core.approvals import ApprovalRequired
 from apps.core.numbering import next_number
 from apps.core.services import get_shop_settings
 from apps.credit.models import CreditAccount
@@ -214,6 +215,7 @@ def _refund_captured_payments(
     *,
     kind: str,
     now: datetime,
+    actor: User | None = None,
 ) -> None:
     """Flag and queue a refund for every captured online payment (D78).
 
@@ -221,6 +223,10 @@ def _refund_captured_payments(
     ``CAPTURED`` and ``needs_refund`` records the duty until the provider says
     the money went back. The send itself runs after this transaction commits,
     so the provider never sees a cancellation that later rolls back.
+
+    ``actor`` is passed on so a large refund is queued for a second person
+    (D104). The cancellation itself still happens: only the refund waits, and
+    the queue row is the record of what is owed.
     """
     rows = (
         Payment.objects.select_for_update()
@@ -231,7 +237,13 @@ def _refund_captured_payments(
         if not payment.needs_refund:
             payment.needs_refund = True
             payment.save(update_fields=["needs_refund", "updated_at"])
-        refund = ensure_refund(payment, kind=kind, now=now)
+        try:
+            refund = ensure_refund(payment, kind=kind, now=now, actor=actor)
+        except ApprovalRequired:
+            # The refund is now a PENDING request (D104). Nothing is sent until
+            # a second person approves it, and ``needs_refund`` stays true so the
+            # duty is still visible.
+            continue
         send_refund_later(refund.pk)
 
 
@@ -312,7 +324,7 @@ def _apply_transition(
         # Give the credit back for a cancelled credit order (D68). This does
         # nothing for a COD order that was never charged.
         reverse_order_charge(order, actor=actor, now=now)
-        _refund_captured_payments(order, kind=refund_kind, now=now)
+        _refund_captured_payments(order, kind=refund_kind, now=now, actor=actor)
 
     event = STATUS_EVENTS.get(to_status)
     if notify and event is not None:

@@ -265,6 +265,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.core.tasks.clear_expired_sessions",
         "schedule": crontab(hour=3, minute=50),
     },
+    # A sensitive action nobody decided within 48 hours is EXPIRED, so it can
+    # never run by accident (D104).
+    "expire-approval-requests": {
+        "task": "apps.core.tasks.expire_approval_requests",
+        "schedule": crontab(hour=4, minute=5),
+    },
 }
 
 

@@ -87,9 +87,9 @@ mention in `robots.txt` or the sitemap); staff idle timeout (30 minutes) and abs
 per-account and per-IP limits on the staff login; forced password change for a new staff account; a sign-in
 and lockout trail; every permission denial, role and capability change, export and cost-price upload written
 to the audit trail; the capability matrix reviewed against the real jobs (packer, delivery, cashier, manager,
-owner) and the unused rights removed; separation of duties: a refund, cash adjustment or credit-limit change
-above a threshold needs a second person (with the owner alone it is allowed but emails the owner), and a
-staff-placed order cannot be refunded or cash-reconciled by the same account.
+owner) and the unused rights removed; separation of duties: a refund, cash adjustment or credit-limit change above a threshold needs a second person (with the owner alone it is allowed but emails the owner), and a staff-placed order cannot be refunded or cash-reconciled by the same account.
+
+Delivered as Slice 59 (D103) and Slice 59b (D104): the capability matrix, the admin lockdown, owner protection and separation of duties are the 59b half.
 
 ### Slice 60: Orders, payments and abuse protection (shop)
 

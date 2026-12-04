@@ -1,7 +1,9 @@
-"""VIEW_CREDIT_DUES and RECORD_CREDIT_PAYMENT are the only gates for the credit
-admin (D75 amendment).
+"""The credit admin is owner-only (D104, which supersedes the D75 amendment).
 
-Every staff user here has no Django model permission.
+The credit ledger holds every customer's balance, so the admin screens are for
+an active owner (or superuser) only; staff record payments on
+``/staff/credit/``, where the approval gate of D104 applies. Every staff user
+here has no Django model permission.
 """
 
 from __future__ import annotations
@@ -52,17 +54,19 @@ def _payment_data(account) -> dict[str, str]:
     }
 
 
-def test_a_manager_can_read_the_credit_ledger_without_any_django_permission() -> None:
+def test_a_manager_is_refused_the_credit_admin() -> None:
+    # Changed in Slice 59b: this used to assert 200/200 for a manager. D104
+    # makes the credit models owner-only, so both lists now answer 403.
     CreditAccountFactory()
     user = _staff(User.ROLE_MANAGER)
     assert not user.user_permissions.exists()
     client = _client(user)
 
-    assert client.get(reverse(ACCOUNTS)).status_code == 200
-    assert client.get(reverse(ENTRIES)).status_code == 200
+    assert client.get(reverse(ACCOUNTS)).status_code == 403
+    assert client.get(reverse(ENTRIES)).status_code == 403
 
 
-def test_a_packer_cannot_read_the_credit_ledger() -> None:
+def test_a_packer_still_cannot_read_the_credit_ledger() -> None:
     CreditAccountFactory()
 
     response = _client(_staff(User.ROLE_PACKER)).get(reverse(ACCOUNTS))
@@ -70,7 +74,7 @@ def test_a_packer_cannot_read_the_credit_ledger() -> None:
     assert response.status_code == 403
 
 
-def test_a_delivery_user_cannot_read_the_credit_ledger() -> None:
+def test_a_delivery_user_still_cannot_read_the_credit_ledger() -> None:
     CreditAccountFactory()
 
     response = _client(_staff(User.ROLE_DELIVERY)).get(reverse(ACCOUNTS))
@@ -111,19 +115,20 @@ def test_view_credit_dues_alone_cannot_change_a_limit() -> None:
     assert account.credit_limit == Decimal("1000.00")
 
 
-def test_a_packer_with_record_credit_payment_can_add_a_payment() -> None:
+def test_a_packer_with_record_credit_payment_is_still_refused_the_admin() -> None:
+    # Changed in Slice 59b: this used to assert 302 and a saved entry. D104
+    # makes the admin owner-only, so the payment page answers 403 and nothing
+    # is written; staff record payments on /staff/credit/ instead.
     account = CreditAccountFactory(balance=Decimal("500.00"))
     _grant(User.ROLE_PACKER, Capability.RECORD_CREDIT_PAYMENT, allowed=True)
     client = _client(_staff(User.ROLE_PACKER))
 
     response = client.post(reverse(ENTRY_ADD), _payment_data(account))
 
-    assert response.status_code == 302
-    entry = CreditEntry.objects.get(account=account)
-    assert entry.entry_type == CreditEntry.EntryType.PAYMENT
-    assert entry.amount == Decimal("-200.00")
+    assert response.status_code == 403
+    assert CreditEntry.objects.count() == 0
     account.refresh_from_db()
-    assert account.balance == Decimal("300.00")
+    assert account.balance == Decimal("500.00")
 
 
 def test_a_manager_is_refused_once_record_credit_payment_is_removed() -> None:
@@ -149,14 +154,19 @@ def test_a_refused_payment_post_writes_no_entry() -> None:
     assert account.balance == Decimal("500.00")
 
 
-def test_the_credit_menu_entries_follow_the_capability() -> None:
+def test_the_credit_menu_entries_are_owner_only() -> None:
+    # Changed in Slice 59b: the manager used to see both entries. D104 makes
+    # the credit admin owner-only, and an owner still sees them.
     manager_html = _client(_staff(User.ROLE_MANAGER)).get(reverse("admin:index")).content.decode()
     packer_html = _client(_staff(User.ROLE_PACKER)).get(reverse("admin:index")).content.decode()
+    owner_html = _client(_staff(User.ROLE_OWNER)).get(reverse("admin:index")).content.decode()
 
-    assert reverse(ACCOUNTS) in manager_html
-    assert reverse(ENTRIES) in manager_html
+    assert reverse(ACCOUNTS) not in manager_html
+    assert reverse(ENTRIES) not in manager_html
     assert reverse(ACCOUNTS) not in packer_html
     assert reverse(ENTRIES) not in packer_html
+    assert reverse(ACCOUNTS) in owner_html
+    assert reverse(ENTRIES) in owner_html
 
 
 def test_a_superuser_still_passes() -> None:

@@ -27,6 +27,7 @@ EXPECTED_CAPABILITIES = {
     "MANAGE_PROMOTIONS",
     "VIEW_REPORTS",
     "MANAGE_COST_PRICES",
+    "APPROVE_SENSITIVE",
 }
 
 
@@ -41,9 +42,10 @@ def test_every_capability_has_a_label() -> None:
         assert label != value
 
 
-def test_the_capability_keys_are_exactly_the_sixteen_agreed() -> None:
+def test_the_capability_keys_are_exactly_the_seventeen_agreed() -> None:
+    # Slice 59b added APPROVE_SENSITIVE, the second pair of eyes (D104).
     assert set(Capability.values) == EXPECTED_CAPABILITIES
-    assert len(Capability.values) == 16
+    assert len(Capability.values) == 17
 
 
 def test_removing_a_manager_capability_takes_effect_at_once() -> None:

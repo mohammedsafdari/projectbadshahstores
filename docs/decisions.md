@@ -1458,3 +1458,122 @@ Brands and categories are created from the slug/name pairs inside the seed CSV f
 - **Not built, on purpose:** no email or push second factor, no remembered device, no WebAuthn key,
   no automatic re-enrolment after N days and no purge of old events (Slice 62). Those are recorded in
   `docs/open_questions.md`.
+
+## D104. Least privilege and separation of duties (Slice 59b)
+
+- **What this slice is.** Two halves. **Least privilege:** every staff account has only the rights its
+  job needs, written down as a table and proved by a test that fails when a capability is added
+  without a row. **Separation of duties:** one large sensitive action needs a second person, and the
+  rule lives where the money moves, not on one screen.
+- **The matrix.** `Capability` has seventeen values and the defaults live in
+  `apps/accounts/capabilities.DEFAULTS`; a stored `RoleCapability` row overrides a default, and the
+  owner role has no rows because it always holds everything. OWNER and MANAGER hold every
+  capability; PACKER holds only its three order screens; DELIVERY holds only its one screen; MEMBER
+  holds none.
+
+| Capability | OWNER | MANAGER | PACKER | DELIVERY | MEMBER | Why MANAGER holds it |
+|---|---|---|---|---|---|---|
+| `VIEW_ORDERS` | yes | yes | yes | — | — | The manager runs the day: every order screen starts here. |
+| `START_PACKING` | yes | yes | yes | — | — | The manager covers packing when the packer is away. |
+| `SEND_OUT` | yes | yes | yes | — | — | The manager covers dispatch when the packer is away. |
+| `DELIVER_COD` | yes | yes | — | yes | — | The manager records cash and a delivery on a busy day. |
+| `STAFF_CANCEL` | yes | yes | — | — | — | Cancelling an order is a manager's decision, not a packer's. |
+| `RECORD_CREDIT_PAYMENT` | yes | yes | — | — | — | The manager collects khata money at the counter. |
+| `VIEW_CREDIT_DUES` | yes | yes | — | — | — | The manager chases dues; the amounts are customer money. |
+| `STOCK_WRITE` | yes | yes | — | — | — | The manager receives and corrects stock; the packer does not. |
+| `AUDIT_READ` | yes | yes | — | — | — | Deliberate: the manager may read history; the admin page itself is owner-only (below). |
+| `EXPORT_CSV` | yes | yes | — | — | — | Only the manager exports the catalogue, never a packer or a driver. |
+| `VIEW_PAYMENTS` | yes | yes | — | — | — | The manager needs the payment state to answer a customer. |
+| `REFUND_PAYMENTS` | yes | yes | — | — | — | The manager starts a refund, now behind the approval gate. |
+| `VIEW_INVOICES` | yes | yes | — | — | — | The manager reprints an invoice for a customer. |
+| `MANAGE_PROMOTIONS` | yes | yes | — | — | — | The manager runs a coupon or a banner. |
+| `VIEW_REPORTS` | yes | yes | — | — | — | The manager reads the sales and GST reports; cost prices stay separate. |
+| `MANAGE_COST_PRICES` | yes | yes | — | — | — | Deliberate: the manager may upload cost prices; the CSV never leaves the server. |
+| `APPROVE_SENSITIVE` | yes | yes | — | — | — | The manager is the second person in a two-person shop. |
+
+- **No default was removed.** The audit found no right a job does not need: PACKER holds exactly the
+  three order actions its screens need, DELIVERY holds exactly the delivery screen, and MEMBER holds
+  nothing at all. MANAGER's "everything" is deliberate per row in the table above, and the two
+  broadest rights it holds (`AUDIT_READ`, `MANAGE_COST_PRICES`) are narrowed by the admin lock-down
+  below rather than by the matrix.
+- **The new capability.** `APPROVE_SENSITIVE` ("Approve a large refund, payment, credit limit or
+  stock write-off") defaults to OWNER and MANAGER, nobody else, and appears in the owner's matrix
+  screen like every other row. It grants nothing by itself: an approver must also hold the capability
+  of the action being approved.
+- **The numbers.** The threshold is `ShopSettings.sensitive_action_threshold`, a `Decimal` defaulting
+  to **Rs 2,000.00**, owner-editable in the admin and audited like every other setting. **0 means
+  every sensitive action by a non-owner needs approval.** A non-owner needs approval when the amount
+  is at or above the threshold **or** when this person's approved sensitive actions in the last
+  **24 hours** plus this amount reach it, so a large payment cannot be split into small ones. A
+  request expires after **48 hours**.
+- **The five gated actions and their entry points.** Starting an online refund (`ensure_refund`, also
+  reached by `retry_refund` and by the staff and customer cancel paths); marking a refund paid by
+  hand (`mark_refunded_by_hand`, from the order detail page); recording a credit payment
+  (`record_payment`, from `/staff/credit/` and the credit admin); raising a credit limit
+  (`set_credit_limit`, from the credit admin; the amount gated is the **increase**, not the new
+  limit); a stock write-off (`adjust_stock` with a negative change, `record_damage`, and `count_stock`
+  with a negative difference, from the Stock screens; valued at quantity × `selling_price`).
+- **One gate, in the service layer.** `apps/core/approvals.request_or_allow` is the only decision, and
+  every one of those service functions calls it inside its own transaction, before it writes
+  anything. Each service is decorated with `queue_when_refused`, which stores the PENDING row after
+  the service's `atomic()` block has rolled back — a row saved inside that block would be rolled back
+  with it, which is the one subtle bug this design exists to avoid.
+- **Who is not gated, and why that is safe.** A call with `actor=None` is not a staff action. The
+  gateway callback and `reconcile_refunds` carry no person's click: the refund they handle was
+  already created by a gated call, and `reconcile_refunds` skips a payment that has a PENDING
+  request (`has_pending_approval`). A management command run by the owner on the server is the owner
+  acting directly on their own machine, and it has no browser session to attach an approver to. A
+  customer cancelling their own order is not staff either, so their refund is never queued; the money
+  still comes from the customer's own payment.
+- **How an approval runs.** `approve_request` locks the request row with `select_for_update()` (two
+  approvers clicking at once run the action once), refuses an expired or already decided request,
+  refuses the requester, and requires `APPROVE_SENSITIVE` **and** the action's own capability. Then,
+  in one transaction, it calls the same service with `approval=<row>` (which turns the gate off for
+  exactly that call) and `actor=<requester>`. The service re-checks the world: the payment is still
+  captured, the refund amount is unchanged, the balance and the stock are still there. A re-check
+  that fails marks the request **FAILED** with a plain reason and moves nothing. The audit row names
+  both people.
+- **The admin lock-down.** `apps/accounts/admin_access.py` holds the rule, and `StaffAdminSite`
+  enforces it in one place: `admin_view` refuses any model screen whose app and model are not in
+  `NON_OWNER_ADMIN_MODELS`, and `get_app_list` hides those models from the index. The named list is
+  eight models a capability already delegates, and nothing else: `inventory.stockitem`
+  (`STOCK_WRITE`), `catalog.product` and `catalog.productvariant` (`EXPORT_CSV`),
+  `promotions.coupon`, `couponredemption`, `banner` and `featuredproduct` (`MANAGE_PROMOTIONS`), and
+  `payments.webhookevent` (`VIEW_PAYMENTS`). Everything else is owner-only: `User`,
+  `RoleCapability`, `SecurityEvent`, `AuditLog`, `ShopSettings`, the credit models, the payment and
+  refund models, `ApprovalRequest`, the four other inventory models (`supplier`, `inventorymovement`,
+  `expiringlot` and the rest), the delivery zones, the notification log, the two-factor devices,
+  `Group` and `Permission`. This is a deliberate narrowing of D75: a manager may still record a
+  credit payment on `/staff/credit/`, but the raw ledger of every customer is no longer a staff
+  screen. A test walks every registered model against every non-owner role in both directions, so a
+  model that opens without being named here fails the suite.
+- **Owner protection.** `apps/accounts/owner_protection.py` refuses the last active owner's
+  deactivation, demotion, loss of `is_staff`, and their own device reset (which could lock them out).
+  Every attempt writes `owner_protection_refused` and changes nothing. Changing any staff member's
+  role, `is_staff`, `is_active` or capabilities is owner-only, writes one audit row and one
+  `staff_rights_changed` event, and bumps `session_epoch`, so the person's open session stops working
+  on its next request.
+- **The bulk-read alarm.** `apps/core/bulk_read.note_customer_read` counts the customer records a
+  staff member opens (the credit dues list is the one screen that lists customers). More than **60**
+  in one clock hour writes one `staff_bulk_read` event per account per hour. It records only; nothing
+  is blocked, because a stock-take day must not stop work.
+- **The events.** `approval_requested`, `approval_approved`, `approval_rejected`, `approval_expired`,
+  `approval_failed`, `approval_self_refused`, `sensitive_action_owner`, `owner_protection_refused`,
+  `staff_rights_changed` and `staff_bulk_read`, all through `record_security_event`, with ids, kinds
+  and amounts only: no phone, email, address or order contents. The audit action is
+  `SENSITIVE_ACTION`. A nightly Celery beat job (`expire_approval_requests`, 04:05) marks old pending
+  requests EXPIRED.
+- **The screen.** `/staff/approvals/` (`apps/core/approval_views.py`) needs `APPROVE_SENSITIVE`; a
+  packer gets the plain 403 page. It lists pending requests newest first with who asked, what, how
+  much and the note, an Approve button and a Reject button with a required reason, both POST only and
+  CSRF protected, and the requester's own requests with their states and no buttons. The staff header
+  shows the pending count to anyone who may approve. The owner gets at most one email per 10 minutes
+  when a request is created, with the id, kind and amount only.
+- **Accepted risks.** The 10-minute email interval can delay the notice of a second request. The
+  bulk-read alarm counts rows opened, not unique customers. A queued refund leaves `needs_refund`
+  true, so the payment stays visibly owed until a second person decides. A refund created by a
+  customer's own cancellation is not a staff action and is not gated. An owner acting alone moves
+  money without a second person by design, and only the `sensitive_action_owner` event says so.
+- **Why:** D75 gave an owner-editable matrix but no review of it, and a single manager could refund,
+  take a credit payment and write off stock alone. The plan's question 7 asked for a second approver
+  at Rs 2,000 once a second staff account exists; this slice builds it where the money moves.

@@ -428,6 +428,36 @@ trailing slash, and the production settings refuse to start with the default.
 - To move the door, change the value, restart `web`, and update the bookmark.
   The session, locale and service-worker code all read the same setting.
 
+## 15. A large action is waiting for approval
+
+A refund, a refund marked paid by hand, a credit payment, a raised credit limit
+or a stock write-off at or above Rs 2,000 by a non-owner becomes a request
+instead of an action. The person who asked is not the person who approves.
+
+1. Open the Approvals page: `/staff/approvals/` in the browser, or the
+   **Approvals** link in the staff header, which shows the number waiting.
+2. Read who asked, what, how much and the note. **Approve** runs the action
+   inside your own request; **Reject** needs a short reason and moves nothing.
+   You need `APPROVE_SENSITIVE` and the capability of the action itself, so a
+   manager approves a refund only if the matrix also gives them
+   `REFUND_PAYMENTS`.
+3. A request expires after 48 hours and can never run after that; the nightly
+   job marks it EXPIRED at 04:05. A request that was approved but could not run
+   (the stock was gone, the balance changed) shows **FAILED** with a plain
+   reason, and the person has to ask again.
+
+**Changing the threshold.** In the admin, open **Shop settings** and change
+**Sensitive action threshold**. It is audited like every other setting. Zero
+means every sensitive action by a non-owner needs approval; the default is
+2,000.00.
+
+**When a request is stuck, or you are the only approver.** As the owner you may
+approve it yourself, and the trail records that you acted alone
+(`sensitive_action_owner`). That is the expected answer for a shop with one
+owner. The normal answer is a second pair of hands: another active owner, or a
+manager the matrix gives `APPROVE_SENSITIVE` and the action's capability. If the
+plan is a long absence, give a second person both rights before you go.
+
 ## Before launch
 
 The server checklist — the certificate, the firewall, the first backup, the

@@ -208,7 +208,8 @@ def test_the_access_class_counts_are_pinned() -> None:
         PUBLIC: 25,
         CUSTOMER: 11,
         CUSTOMER_OBJECT: 10,
-        STAFF: 32,
+        # Three more in 59b: the Approvals page and its two buttons (D104).
+        STAFF: 35,
         STAFF_LOGIN_STEP: 3,
         ADMIN: 1,
         WEBHOOK: 1,
@@ -217,7 +218,8 @@ def test_the_access_class_counts_are_pinned() -> None:
 
 
 def test_the_state_changing_routes_are_pinned() -> None:
-    assert sum(1 for entry in ROUTES.values() if entry.changes_state) == 39
+    # 39 before 59b; the approve and reject POSTs are the two new writers (D104).
+    assert sum(1 for entry in ROUTES.values() if entry.changes_state) == 41
 
 
 @pytest.mark.parametrize("key", ALL_KEYS)

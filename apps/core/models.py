@@ -6,7 +6,7 @@ own. Their fields are copied into every model that inherits from them.
 """
 
 from collections.abc import Iterable
-from datetime import time
+from datetime import time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -145,6 +145,18 @@ class SecurityEvent(models.Model):
         return f"{self.event} at {self.created_at}"
 
 
+# How long a queued sensitive action waits for a second person (D104).
+APPROVAL_EXPIRY_HOURS = 48
+
+
+def approval_expiry(now=None):
+    """The moment a request created now stops being approvable (48 hours)."""
+    # Imported here so the module stays importable before Django is set up.
+    from django.utils import timezone
+
+    return (now if now is not None else timezone.now()) + timedelta(hours=APPROVAL_EXPIRY_HOURS)
+
+
 class ArchivableModel(models.Model):
     """Adds an is_active flag so rows are archived instead of deleted."""
 
@@ -228,6 +240,17 @@ class ShopSettings(TimeStampedModel):
     # The owner's stop switch: no code is sent while this is on, but a
     # password login still works.
     otp_codes_paused = models.BooleanField(default=False)
+    # A sensitive action at or above this amount needs a second person (D104).
+    # Zero means every sensitive action by a non-owner needs approval.
+    sensitive_action_threshold = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal("2000.00"),
+        help_text=(
+            "A refund, credit or stock write-off at or above this amount needs "
+            "approval. Zero means every one of them does."
+        ),
+    )
 
     class Meta:
         verbose_name_plural = "shop settings"
@@ -288,6 +311,11 @@ class ShopSettings(TimeStampedModel):
                 condition=models.Q(otp_shop_daily_ceiling__gte=1),
                 name="core_shopsettings_otp_shop_daily_ceiling_gte_1",
             ),
+            # Zero is allowed (it means "approve everything"); negative is not.
+            models.CheckConstraint(
+                condition=models.Q(sensitive_action_threshold__gte=0),
+                name="core_shopsettings_sensitive_threshold_gte_0",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -308,6 +336,89 @@ class ShopSettings(TimeStampedModel):
         # get_or_create returns a pair (object, created); we only need the object.
         row, _created = cls.objects.get_or_create(pk=SHOP_SETTINGS_PK)
         return row
+
+
+class ApprovalRequest(TimeStampedModel):
+    """One sensitive action waiting for a second person, or one that ran (D104).
+
+    The row is created instead of the action: the service that would have moved
+    money or stock asks ``apps.core.approvals`` first, and that module either
+    lets the action run (writing an already-approved row) or stores a PENDING
+    row and raises. The action itself runs later, inside the approver's own
+    request, through the same service.
+
+    The subject is stored as a type and an id, the same shape ``AuditLog``
+    uses, because one request may point at an order, a customer or a variant and
+    a foreign key cannot point at three models at once.
+    """
+
+    class Kind(models.TextChoices):
+        REFUND = "REFUND", "Refund an online payment"
+        REFUND_BY_HAND = "REFUND_BY_HAND", "Refund marked paid by hand"
+        CREDIT_PAYMENT = "CREDIT_PAYMENT", "Credit payment"
+        CREDIT_LIMIT = "CREDIT_LIMIT", "Credit limit raised"
+        STOCK_WRITEOFF = "STOCK_WRITEOFF", "Stock written off"
+
+    class State(models.TextChoices):
+        PENDING = "PENDING", "Waiting for approval"
+        APPROVED = "APPROVED", "Approved and run"
+        REJECTED = "REJECTED", "Rejected"
+        EXPIRED = "EXPIRED", "Expired"
+        FAILED = "FAILED", "Approved, but the action could not run"
+
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    # "orders.order", "accounts.user", "payments.payment" or
+    # "catalog.productvariant", exactly like AuditLog.target_type.
+    subject_type = models.CharField(max_length=100)
+    subject_id = models.CharField(max_length=64)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    # Everything the action needs to run again later (ids, a chosen kind, the
+    # limit). JSON holds no Decimal, so money is stored as a string here.
+    parameters = models.JSONField(default=dict, blank=True)
+    note = models.CharField(max_length=200)
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="approval_requests",
+    )
+    # The capability the action itself needs, so the approver must hold it too.
+    capability = models.CharField(max_length=30)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
+    decider = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="approval_decisions",
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    executed_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(default=approval_expiry)
+    failure_reason = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["state", "created_at"],
+                name="core_approval_state_idx",
+            ),
+            # The 24-hour sum and the "is this a retry?" lookup both search by
+            # requester, kind and subject.
+            models.Index(
+                fields=["requester", "kind", "subject_id"],
+                name="core_approval_requester_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0),
+                name="core_approval_amount_gte_0",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.amount} ({self.state})"
 
 
 class NumberSeriesCounter(TimeStampedModel):

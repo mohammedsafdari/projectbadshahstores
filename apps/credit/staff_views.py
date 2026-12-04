@@ -24,6 +24,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.capabilities import Capability, has_capability
 from apps.accounts.models import User
+from apps.core.approvals import ApprovalRequired, queued_message
+from apps.core.bulk_read import note_customer_read
 from apps.credit.models import CreditAccount, CreditEntry
 from apps.credit.services import CreditError, record_payment
 from apps.notifications.order_notices import notify_credit_reminder
@@ -119,6 +121,8 @@ def dues_list(request: HttpRequest) -> HttpResponse:
         }
         for account in accounts
     ]
+    # One customer record per row, counted for the bulk-read alarm (D104).
+    note_customer_read(user, len(rows))
     return render(
         request,
         "staff/dues.html",
@@ -193,6 +197,14 @@ def record_payment_view(request: HttpRequest, account_id: int) -> HttpResponse:
             reference=data["reference"],
             note=data["note"],
             actor=user,
+        )
+    except ApprovalRequired:
+        # A large payment became a request for a second person (D104). Nothing
+        # was written, so the form is shown again with the plain sentence.
+        return render(
+            request,
+            "staff/record_payment.html",
+            _record_context(account, form, stage="confirm", error=queued_message()),
         )
     except CreditError as error:
         return render(

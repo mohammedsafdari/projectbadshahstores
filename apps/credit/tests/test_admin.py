@@ -125,12 +125,14 @@ def test_account_admin_requires_staff() -> None:
     assert response.status_code == 403
 
 
-def test_manager_with_view_permission_can_read_accounts() -> None:
-    manager = UserFactory(is_staff=True, role=User.ROLE_MANAGER)
-    manager.user_permissions.add(Permission.objects.get(codename="view_creditaccount"))
+def test_an_owner_can_read_accounts() -> None:
+    # D104 makes the credit models owner-only in the admin: a manager now uses
+    # the /staff/credit/ screens instead of this one.
+    owner = UserFactory(is_staff=True, role=User.ROLE_OWNER)
+    owner.user_permissions.add(Permission.objects.get(codename="view_creditaccount"))
     CreditAccountFactory()
 
-    response = _client(manager).get(reverse("admin:credit_creditaccount_changelist"))
+    response = _client(owner).get(reverse("admin:credit_creditaccount_changelist"))
 
     assert response.status_code == 200
 

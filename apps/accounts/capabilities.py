@@ -46,6 +46,13 @@ class Capability(TextChoices):
     MANAGE_PROMOTIONS = "MANAGE_PROMOTIONS", "Manage coupons, banners and featured products"
     VIEW_REPORTS = "VIEW_REPORTS", "View reports"
     MANAGE_COST_PRICES = "MANAGE_COST_PRICES", "Enter cost prices"
+    # The second pair of eyes on a large refund, credit or stock write-off
+    # (D104). It grants nothing on its own: the approver must also hold the
+    # capability of the action being approved.
+    APPROVE_SENSITIVE = (
+        "APPROVE_SENSITIVE",
+        "Approve a large refund, payment, credit limit or stock write-off",
+    )
 
 
 # The default rights of each role, used until the owner stores an override.
@@ -61,6 +68,7 @@ DEFAULTS: dict[str, frozenset[str]] = {
         }
     ),
     ROLE_DELIVERY: frozenset({Capability.DELIVER_COD}),
+    # A member is a staff account with no rights: every screen refuses it.
     ROLE_MEMBER: frozenset(),
 }
 

@@ -17,8 +17,9 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 
-from apps.accounts.capabilities import Capability, has_capability
+from apps.accounts.admin_access import is_owner_user
 from apps.accounts.models import User
+from apps.core.approvals import ApprovalRequired, queued_message
 
 from .models import CreditAccount, CreditEntry
 from .services import (
@@ -171,18 +172,20 @@ class CreditAccountAdmin(admin.ModelAdmin):
         # to the new account instead of crashing on a None pk.
         obj.pk = account.pk
 
+    # The credit ledger is owner-only in the admin (D104). Staff handle credit
+    # on the /staff/credit/ screens, where every payment is gated; the admin
+    # holds the raw balances of every customer and is not a staff screen.
     def has_view_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        # The matrix alone decides who may read the ledger (D75 amendment).
-        return has_capability(request.user, Capability.VIEW_CREDIT_DUES)
+        return is_owner_user(request.user)
 
     def has_module_permission(self, request: HttpRequest) -> bool:
-        return has_capability(request.user, Capability.VIEW_CREDIT_DUES)
+        return is_owner_user(request.user)
 
     def has_add_permission(self, request: HttpRequest) -> bool:
-        return has_capability(request.user, Capability.RECORD_CREDIT_PAYMENT)
+        return is_owner_user(request.user)
 
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return has_capability(request.user, Capability.RECORD_CREDIT_PAYMENT)
+        return is_owner_user(request.user)
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         # Accounts are suspended with ``is_active``, never deleted.
@@ -237,6 +240,10 @@ class CreditEntryAdmin(admin.ModelAdmin):
             obj = CreditEntry()
             try:
                 self.save_model(request, obj, form, change=False)
+            except ApprovalRequired:
+                # A large payment or a big limit raise is waiting for a second
+                # person, and nothing was written (D104).
+                form.add_error(None, queued_message())
             except CreditError as error:
                 form.add_error(None, str(error))
             else:
@@ -307,13 +314,13 @@ class CreditEntryAdmin(admin.ModelAdmin):
         obj.pk = entry.pk
 
     def has_view_permission(self, request: HttpRequest, obj: Any = None) -> bool:
-        return has_capability(request.user, Capability.VIEW_CREDIT_DUES)
+        return is_owner_user(request.user)
 
     def has_module_permission(self, request: HttpRequest) -> bool:
-        return has_capability(request.user, Capability.VIEW_CREDIT_DUES)
+        return is_owner_user(request.user)
 
     def has_add_permission(self, request: HttpRequest) -> bool:
-        return has_capability(request.user, Capability.RECORD_CREDIT_PAYMENT)
+        return is_owner_user(request.user)
 
     def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         # Existing entries are append-only history.

@@ -152,19 +152,15 @@ def test_staff_without_permissions_gets_403_on_list_page() -> None:
     assert response.status_code == 403
 
 
-def test_staff_with_view_permission_can_read_but_not_add() -> None:
-    # ``user_permissions`` is the set of extra permissions granted directly to
-    # a user, separate from group permissions. A staff user without any
-    # permission cannot read the audit log; giving them view_auditlog lets them
-    # read it but still not add it (has_add_permission returns False).
+def test_the_owner_can_read_but_not_add() -> None:
+    # The owner may read the trail whatever Django permissions exist, and may
+    # never add or change a row (the audit log is append-only from services).
     user = User.objects.create_user(
         phone="+919876543230",
         password="ok",
         is_staff=True,
-        role=User.ROLE_MANAGER,
+        role=User.ROLE_OWNER,
     )
-    view_perm = Permission.objects.get(codename="view_auditlog")
-    user.user_permissions.add(view_perm)
     client = Client()
     client.force_login(user)
     list_response = client.get(reverse("admin:core_auditlog_changelist"))

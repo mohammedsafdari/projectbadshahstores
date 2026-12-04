@@ -15,7 +15,7 @@ plus Django's own model permissions); `WEBHOOK` is a provider callback; `HEALTH`
 answers a GET with 405; a route that writes on a GET carries its reason in the table and in
 `apps/core/route_access.py`.
 
-## 1. The route table (81 entries)
+## 1. The route table (84 entries)
 
 | Key | Path | Class | Capability | Writes | Rate limit | CSRF-exempt |
 |---|---|---|---|---|---|---|
@@ -85,6 +85,9 @@ answers a GET with 405; a route that writes on a GET carries its reason in the t
 | `staff_mark_delivered` | `/staff/orders/<number>/deliver/` | STAFF | DELIVER_COD | POST | — | no |
 | `staff_send_refund` | `/staff/orders/<number>/refund/send/` | STAFF | REFUND_PAYMENTS | POST | — | no |
 | `staff_mark_refunded_by_hand` | `/staff/orders/<number>/refund/by-hand/` | STAFF | REFUND_PAYMENTS | POST | — | no |
+| `staff_approvals` | `/staff/approvals/` | STAFF | APPROVE_SENSITIVE | no | — | no |
+| `staff_approval_approve` | `/staff/approvals/<id>/approve/` | STAFF | APPROVE_SENSITIVE | POST | — | no |
+| `staff_approval_reject` | `/staff/approvals/<id>/reject/` | STAFF | APPROVE_SENSITIVE | POST | — | no |
 | `reports_index` | `/staff/reports/` | STAFF | VIEW_REPORTS | no | — | no |
 | `reports_sales` | `/staff/reports/sales/` | STAFF | VIEW_REPORTS | no | — | no |
 | `reports_sales_csv` | `/staff/reports/sales.csv` | STAFF | VIEW_REPORTS | no | — | no |
@@ -104,8 +107,8 @@ answers a GET with 405; a route that writes on a GET carries its reason in the t
 | `staff_2fa_recovery_codes` | `/staff/2fa/recovery-codes/` | STAFF_LOGIN_STEP | — | POST (codes) | — | no |
 | `admin:` | `/admin/` | ADMIN | — | POST | staff-login | no |
 
-**Counts per class:** PUBLIC 25, CUSTOMER 11, CUSTOMER_OBJECT 10, STAFF 32, STAFF_LOGIN_STEP 3,
-ADMIN 1, WEBHOOK 1, HEALTH 1. Thirty-nine routes can write; eighteen of them are POST-only action
+**Counts per class:** PUBLIC 25, CUSTOMER 11, CUSTOMER_OBJECT 10, STAFF 35, STAFF_LOGIN_STEP 3,
+ADMIN 1, WEBHOOK 1, HEALTH 1. Forty-one routes can write; twenty of them are POST-only action
 routes, which the tests prove answer a GET with 405.
 
 ## 2. Findings
@@ -217,6 +220,51 @@ Each line is one thing this slice looked for, where it is, and what was done.
     `core.SecurityEvent` stores the durable trail (`staff_sign_in_ok`, refusals, resets, exports, cost
     uploads), readable read-only by the owner.
 
+### Staff rights (Slice 59b, D104)
+
+The matrix is `apps/accounts/capabilities.DEFAULTS`, and a stored `RoleCapability` row overrides a
+cell. OWNER and MANAGER hold every capability; PACKER holds its three order screens; DELIVERY holds
+`DELIVER_COD`; MEMBER holds none. The rows are the same seventeen capabilities the owner's matrix
+screen shows, and a test fails when a capability is added without a row here.
+
+| Capability | OWNER | MANAGER | PACKER | DELIVERY | MEMBER |
+|---|---|---|---|---|---|
+| `VIEW_ORDERS` | yes | yes | yes | — | — |
+| `START_PACKING` | yes | yes | yes | — | — |
+| `SEND_OUT` | yes | yes | yes | — | — |
+| `DELIVER_COD` | yes | yes | — | yes | — |
+| `STAFF_CANCEL` | yes | yes | — | — | — |
+| `RECORD_CREDIT_PAYMENT` | yes | yes | — | — | — |
+| `VIEW_CREDIT_DUES` | yes | yes | — | — | — |
+| `STOCK_WRITE` | yes | yes | — | — | — |
+| `AUDIT_READ` | yes | yes | — | — | — |
+| `EXPORT_CSV` | yes | yes | — | — | — |
+| `VIEW_PAYMENTS` | yes | yes | — | — | — |
+| `REFUND_PAYMENTS` | yes | yes | — | — | — |
+| `VIEW_INVOICES` | yes | yes | — | — | — |
+| `MANAGE_PROMOTIONS` | yes | yes | — | — | — |
+| `VIEW_REPORTS` | yes | yes | — | — | — |
+| `MANAGE_COST_PRICES` | yes | yes | — | — | — |
+| `APPROVE_SENSITIVE` | yes | yes | — | — | — |
+
+**The admin lock-down.** `apps/accounts/admin_access.py` decides it, and `StaffAdminSite.admin_view`
+enforces it for every model screen while `get_app_list` hides the same models from the index. The
+only models a non-owner can open are the eight in `NON_OWNER_ADMIN_MODELS`, each behind a
+capability: `inventory.stockitem` (`STOCK_WRITE`), `catalog.product` and `catalog.productvariant`
+(`EXPORT_CSV`), `promotions.coupon`, `couponredemption`, `banner` and `featuredproduct`
+(`MANAGE_PROMOTIONS`), and `payments.webhookevent` (`VIEW_PAYMENTS`). Every other model is
+owner-only, in particular `User`, `RoleCapability`, `SecurityEvent`, `AuditLog`, `ShopSettings`,
+`CreditAccount`, `CreditEntry`, `Payment`, `Refund`, `ApprovalRequest`, `inventory.supplier`,
+`inventory.inventorymovement`, `inventory.expiringlot`, `delivery.deliveryzone`,
+`notifications.notificationlog`, the two-factor devices, `Group` and `Permission`. A test signs in
+each non-owner role, walks the admin index and every registered model's changelist in both
+directions, and fails when a model answers 200 without being on the list.
+
+**The three new routes.** `staff_approvals` (`/staff/approvals/`) is STAFF with `APPROVE_SENSITIVE`
+and writes nothing; `staff_approval_approve` and `staff_approval_reject` are STAFF with the same
+capability, POST only, and write the decision and (on approval) the action. All three refuse a
+guest, a customer and a staff member without the capability.
+
 ## 3. The twelve gaps from `docs/security_plan.md` section 2
 
 | # | Gap | Status after Slice 57 | Owner slice |
@@ -240,7 +288,10 @@ Each line is one thing this slice looked for, where it is, and what was done.
   dormant pages with their own checks.
 - **Slice 59** (vendor side): done in D103. `staff_home` keeps its reason as the one staff route
   without a capability, and the two new session limits live on the staff side; the customer
-  middleware still skips `/admin/` and `/staff/` by path through the one helper.
+  middleware still skips `/admin/` and `/staff/` by path through the one helper. **The matrix review
+  and separation of duties named in the Slice 59 plan entry are delivered by Slice 59b (D104)**: the
+  rights table above, the `APPROVE_SENSITIVE` capability, the admin lock-down, owner protection and
+  the approval gate.
 - **Slice 60** (orders and payments): the sequential order number in the payment path.
 - **Slice 61** (web application): `no-store` on every personal page, and the CSVs and PDF checks.
 - **Any slice that adds a route**: the entry in `apps/core/route_access.py` and the row in this

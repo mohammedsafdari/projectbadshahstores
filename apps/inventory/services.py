@@ -14,8 +14,11 @@ from typing import Any
 from django.db import transaction
 from django.db.models import Sum
 
+from apps.accounts.capabilities import Capability
 from apps.accounts.models import User
 from apps.catalog.models import ProductVariant
+from apps.core.approvals import queue_when_refused, request_or_allow
+from apps.core.models import ApprovalRequest
 from apps.inventory.models import InventoryMovement, Supplier
 
 logger = logging.getLogger(__name__)
@@ -207,14 +210,31 @@ def receive_stock(
         )
 
 
+def _writeoff_value(variant: ProductVariant, quantity: Decimal) -> Decimal:
+    """What stock leaving the shelf is worth at the selling price (D104).
+
+    The shop's loss is what it would have sold the goods for, so the approval
+    threshold is compared with quantity times ``selling_price``. Cost prices are
+    private (D85), so they are never read here.
+    """
+    return (abs(quantity) * variant.selling_price).quantize(Decimal("0.01"))
+
+
+@queue_when_refused
 def adjust_stock(
     *,
     variant: ProductVariant,
     quantity_change: object,
     reason: str,
     created_by: User | None = None,
+    approval: ApprovalRequest | None = None,
 ) -> InventoryMovement:
-    """Adjust on-hand by a signed amount, with reason (ADR D43, point 4)."""
+    """Adjust on-hand by a signed amount, with reason (ADR D43, point 4).
+
+    An adjustment that removes stock is a sensitive write-off, so at or above
+    the shop's threshold it waits for a second person (D104). One that adds
+    stock is not gated.
+    """
     with transaction.atomic():
         locked = _lock_variant(variant)
 
@@ -223,6 +243,24 @@ def adjust_stock(
             raise InventoryError("An adjustment must change stock.")
 
         reason = _clean_text(reason, name="Reason", max_length=REASON_MAX_LENGTH, required=True)
+
+        if change < 0:
+            request_or_allow(
+                actor=created_by,
+                kind=ApprovalRequest.Kind.STOCK_WRITEOFF,
+                amount=_writeoff_value(locked, change),
+                capability=Capability.STOCK_WRITE,
+                subject_type="catalog.productvariant",
+                subject_id=locked.pk,
+                parameters={
+                    "variant_id": locked.pk,
+                    "movement": "adjust",
+                    "quantity_change": str(change),
+                    "reason": reason,
+                },
+                note=reason,
+                approval=approval,
+            )
 
         on_hand = _sum_on_hand(locked)
         if on_hand + change < 0:
@@ -245,14 +283,19 @@ def adjust_stock(
         )
 
 
+@queue_when_refused
 def record_damage(
     *,
     variant: ProductVariant,
     quantity: object,
     reason: str,
     created_by: User | None = None,
+    approval: ApprovalRequest | None = None,
 ) -> InventoryMovement:
-    """Record damage as a negative movement (ADR D43, points 4 and 5)."""
+    """Record damage as a negative movement (ADR D43, points 4 and 5).
+
+    Damage always removes stock, so it is always valued and gated (D104).
+    """
     with transaction.atomic():
         locked = _lock_variant(variant)
 
@@ -261,6 +304,23 @@ def record_damage(
             raise InventoryError("Damage must remove a positive amount of stock.")
 
         reason = _clean_text(reason, name="Reason", max_length=REASON_MAX_LENGTH, required=True)
+
+        request_or_allow(
+            actor=created_by,
+            kind=ApprovalRequest.Kind.STOCK_WRITEOFF,
+            amount=_writeoff_value(locked, -qty),
+            capability=Capability.STOCK_WRITE,
+            subject_type="catalog.productvariant",
+            subject_id=locked.pk,
+            parameters={
+                "variant_id": locked.pk,
+                "movement": "damage",
+                "quantity": str(qty),
+                "reason": reason,
+            },
+            note=reason,
+            approval=approval,
+        )
 
         on_hand = _sum_on_hand(locked)
         if on_hand < 0:
@@ -280,14 +340,20 @@ def record_damage(
         )
 
 
+@queue_when_refused
 def count_stock(
     *,
     variant: ProductVariant,
     counted_quantity: object,
     reason: str,
     created_by: User | None = None,
+    approval: ApprovalRequest | None = None,
 ) -> InventoryMovement | None:
-    """Count stock and adjust to the counted value when it differs (ADR D43, point 4)."""
+    """Count stock and adjust to the counted value when it differs (ADR D43, point 4).
+
+    A count that finds less than the books is a write-off by another name, so it
+    is gated exactly like an adjustment (D104).
+    """
     with transaction.atomic():
         locked = _lock_variant(variant)
 
@@ -305,6 +371,24 @@ def count_stock(
         # Re-validate the difference so a fractional on-hand on a packet variant
         # raises InvalidQuantityError instead of writing a bad movement.
         difference = _clean_quantity(difference, variant=locked)
+
+        if difference < 0:
+            request_or_allow(
+                actor=created_by,
+                kind=ApprovalRequest.Kind.STOCK_WRITEOFF,
+                amount=_writeoff_value(locked, difference),
+                capability=Capability.STOCK_WRITE,
+                subject_type="catalog.productvariant",
+                subject_id=locked.pk,
+                parameters={
+                    "variant_id": locked.pk,
+                    "movement": "count",
+                    "counted_quantity": str(counted),
+                    "reason": reason,
+                },
+                note=reason,
+                approval=approval,
+            )
 
         return _record_movement(
             variant=locked,

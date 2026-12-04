@@ -144,7 +144,9 @@ def test_otp_customer_places_a_credit_order_and_the_cancel_returns_the_credit() 
     # below is the real verification step, so the setup marks it done first.
     user.phone_verified_at = timezone.now()
     user.save(update_fields=["phone_verified_at"])
-    staff = UserFactory(is_staff=True)
+    # Giving credit is an owner/staff right (D104): a member with no capability
+    # would be refused by the gate.
+    staff = UserFactory(is_staff=True, role=User.ROLE_OWNER)
     account = set_credit_limit(user, Decimal("1000.00"), actor=staff)
     serve()
     address_row = address(user)

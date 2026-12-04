@@ -15,16 +15,19 @@ finds staff accounts only (D72), so a customer can never sign in here.
 
 from __future__ import annotations
 
-from typing import cast
+from functools import wraps
+from typing import Any, cast
 
 from django import forms
 from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.admin.sites import AdminSite
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
 from django.template.response import TemplateResponse
 from django.utils.translation import gettext_lazy as _
 
 from apps.accounts.account_security import bump_session_epoch
+from apps.accounts.admin_access import is_owner_user, may_open_admin_model
 from apps.accounts.models import User
 from apps.accounts.staff_login import (
     REASON_LOCKED,
@@ -178,6 +181,51 @@ class StaffAdminSite(AdminSite):
     """Django's admin, with the shop's login form and password-change hook."""
 
     login_form = StaffAdminAuthenticationForm
+
+    def admin_view(self, view: Any, cacheable: bool = False) -> Any:
+        """Refuse an owner-only model before Django's own view runs (D104).
+
+        Every model screen goes through this one wrapper, so a model that nobody
+        remembered to lock still answers 403 to a non-owner. The app and model
+        come from the URL pattern's own keyword arguments (``app_label`` and
+        ``model_name``); the login, logout, index and password pages carry
+        neither and are left to Django.
+        """
+        wrapped = super().admin_view(view, cacheable)
+
+        @wraps(view)
+        def guard(request: HttpRequest, *args: Any, **kwargs: Any) -> Any:
+            app_label = kwargs.get("app_label")
+            model_name = kwargs.get("model_name")
+            if (
+                app_label
+                and model_name
+                and not may_open_admin_model(request.user, app_label, model_name)
+            ):
+                raise PermissionDenied("Only the owner may open this screen.")
+            return wrapped(request, *args, **kwargs)
+
+        return guard
+
+    def get_app_list(self, request: HttpRequest, app_label: str | None = None) -> list[Any]:
+        """Hide every model the signed-in person may not open (D104)."""
+        app_list = super().get_app_list(request, app_label)
+        if is_owner_user(request.user):
+            return app_list
+        visible: list[Any] = []
+        for app in app_list:
+            # ``object_name`` is the class name (``StockItem``); the URL uses the
+            # lower-cased model name (``stockitem``).
+            models = [
+                entry
+                for entry in app["models"]
+                if may_open_admin_model(
+                    request.user, app["app_label"], entry["object_name"].lower()
+                )
+            ]
+            if models:
+                visible.append({**app, "models": models})
+        return visible
 
     def password_change(
         self,

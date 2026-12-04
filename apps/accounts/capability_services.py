@@ -12,6 +12,7 @@ from collections.abc import Mapping
 
 from django.db import transaction
 
+from apps.accounts.account_security import bump_session_epoch
 from apps.accounts.capabilities import (
     MATRIX_ROLES,
     ROLE_OWNER,
@@ -19,7 +20,9 @@ from apps.accounts.capabilities import (
     default_allowed,
 )
 from apps.accounts.models import RoleCapability, User
+from apps.accounts.owner_protection import EVENT_STAFF_RIGHTS_CHANGED
 from apps.core.audit import record_change
+from apps.core.security_log import record_security_event
 
 # One action name for every cell change, so the audit list groups them (D44).
 ROLE_CAPABILITY_ACTION = "ROLE_CAPABILITY_CHANGED"
@@ -111,5 +114,17 @@ def set_role_capabilities(
                 note=ROLE_CAPABILITY_NOTE,
             )
             changed.append(capability)
+
+        if changed:
+            # A capability change is a rights change: every signed-in member of
+            # that role is signed out on their next request (D102, D104).
+            for staff_user in User.objects.filter(role=role, is_active=True, is_staff=True):
+                bump_session_epoch(staff_user)
+                record_security_event(
+                    EVENT_STAFF_RIGHTS_CHANGED,
+                    user=staff_user,
+                    detail="capabilities",
+                    role=role,
+                )
 
     return changed

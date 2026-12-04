@@ -1,7 +1,7 @@
-"""Scheduled core jobs (D94).
+"""Scheduled core jobs (D94, D104).
 
-One job so far: Django's own session clean-up, which deletes the expired rows
-of the session table.
+Two jobs: Django's own session clean-up, which deletes the expired rows of the
+session table, and the nightly expiry of approval requests older than 48 hours.
 """
 
 from __future__ import annotations
@@ -23,3 +23,18 @@ def clear_expired_sessions() -> None:
     task cannot type a command into a terminal).
     """
     call_command("clearsessions")
+
+
+@shared_task
+def expire_approval_requests() -> int:
+    """Mark every approval request older than 48 hours EXPIRED (D104).
+
+    A request that nobody decided must never run later by accident, so the
+    nightly run gives it a final state. The task is idempotent: a second run
+    finds nothing to do.
+    """
+    # Imported inside the task so the Celery worker does not load the whole
+    # approval module until this job actually runs.
+    from apps.core.approvals import expire_requests
+
+    return expire_requests()

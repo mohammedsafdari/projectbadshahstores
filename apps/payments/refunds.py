@@ -21,6 +21,14 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from apps.accounts.capabilities import Capability, has_capability
+from apps.accounts.models import User
+from apps.core.approvals import (
+    has_pending_approval,
+    queue_when_refused,
+    request_or_allow,
+)
+from apps.core.models import ApprovalRequest
 from apps.notifications.messages import (
     EVENT_REFUND_PROCESSED,
     EVENT_STAFF_REFUND_FAILED,
@@ -238,17 +246,26 @@ def apply_gateway_refund(
     return None
 
 
+@queue_when_refused
 def ensure_refund(
     payment: Payment,
     *,
     kind: str,
     now: datetime | None = None,
+    actor: User | None = None,
+    approval: ApprovalRequest | None = None,
+    note: str = "",
 ) -> Refund:
     """Create the one refund for a captured payment, or return the existing one.
 
     Idempotent: a payment has at most one refund, whatever its status, so a
     repeated cancel or a second reconciliation run writes nothing. The
     idempotency key is built from the payment id alone and never changes.
+
+    ``actor`` is the staff member whose click started the refund. At or above
+    the shop's threshold this queues an ``ApprovalRequest`` instead and raises
+    ``ApprovalRequired`` (D104); ``actor=None`` is a gateway callback or the
+    reconcile task, which is not a staff action and is not gated.
     """
     if kind not in Refund.Kind.values:
         raise RefundNotAllowedError(f"Unknown refund kind {kind!r}.")
@@ -274,6 +291,30 @@ def ensure_refund(
         amount = stored_payment.amount - fee
         if amount <= Decimal("0.00"):
             raise RefundNotAllowedError("There is nothing left to refund.")
+        # The gate runs before any row is written, so a queued refund leaves the
+        # payment exactly as it was (D104). The customer who cancels their own
+        # order is not a staff account and the gate lets that through.
+        #
+        # A staff member who cancelled an order but does not hold
+        # REFUND_PAYMENTS is not starting a refund: the cancellation itself owes
+        # the money back, and the reconcile task (no actor) sends it. Gating that
+        # person would refuse the cancellation for a right they never claimed, so
+        # the gate is skipped and the duty stays visible on the payment.
+        gated_actor = (
+            actor if actor is None or has_capability(actor, Capability.REFUND_PAYMENTS) else None
+        )
+        request_or_allow(
+            actor=gated_actor,
+            kind=ApprovalRequest.Kind.REFUND,
+            amount=amount,
+            capability=Capability.REFUND_PAYMENTS,
+            subject_type="payments.payment",
+            subject_id=stored_payment.pk,
+            parameters={"payment_id": stored_payment.pk, "refund_kind": kind},
+            note=note or "Refund started",
+            approval=approval,
+            now=_now(now),
+        )
         refund = Refund.objects.create(
             payment=stored_payment,
             kind=kind,
@@ -596,6 +637,10 @@ def reconcile_refunds(now: datetime | None = None) -> int:
         lookup = Payment.objects.filter(pk=payment_id).values("order_id").first()
         if lookup is None:
             continue
+        if has_pending_approval(ApprovalRequest.Kind.REFUND, payment_id):
+            # A person asked for this refund and a second person has not
+            # approved it yet: the nightly job must not do it instead (D104).
+            continue
         with transaction.atomic():
             Order.objects.select_for_update().filter(pk=lookup["order_id"]).first()
             payment = (
@@ -639,11 +684,14 @@ def reconcile_refunds(now: datetime | None = None) -> int:
     return handled
 
 
+@queue_when_refused
 def retry_refund(
     refund_id: int,
     *,
     gateway=None,
     now: datetime | None = None,
+    actor: User | None = None,
+    approval: ApprovalRequest | None = None,
 ) -> Refund:
     """Reset one FAILED refund and send it again, on a staff click (D79).
 
@@ -657,8 +705,23 @@ def retry_refund(
         locked = _lock_claim_rows(refund_id)
         if locked is None:
             raise RefundNotFoundError("Refund not found.")
-        _payment, refund = locked
+        payment, refund = locked
         if refund.status == Refund.Status.FAILED:
+            # A retry is a new start for the same money, so it is gated. An
+            # approval already given for this refund and amount is reused
+            # instead of asking a second time (D104).
+            request_or_allow(
+                actor=actor,
+                kind=ApprovalRequest.Kind.REFUND,
+                amount=refund.amount,
+                capability=Capability.REFUND_PAYMENTS,
+                subject_type="payments.payment",
+                subject_id=payment.pk,
+                parameters={"payment_id": payment.pk, "refund_kind": refund.kind},
+                note="Refund retried",
+                approval=approval,
+                now=resolved_now,
+            )
             refund.status = Refund.Status.REQUESTED
             refund.attempt_count = 0
             refund.failure_reason = ""
@@ -676,12 +739,14 @@ def retry_refund(
     return send_refund(refund_id, gateway=gateway, now=resolved_now)
 
 
+@queue_when_refused
 def mark_refunded_by_hand(
     refund_id: int,
     *,
     actor,
     note: str,
     now: datetime | None = None,
+    approval: ApprovalRequest | None = None,
 ) -> Refund:
     """Record a refund the shop paid outside the gateway (D79).
 
@@ -704,6 +769,19 @@ def mark_refunded_by_hand(
             raise RefundAlreadySettledError("This refund is already processed.")
         if refund.status == Refund.Status.SENT and not refund_is_stuck(refund, now=resolved_now):
             raise RefundAlreadySettledError("The provider is already sending this refund.")
+        # Money paid back outside the gateway is a sensitive action too (D104).
+        request_or_allow(
+            actor=actor,
+            kind=ApprovalRequest.Kind.REFUND_BY_HAND,
+            amount=refund.amount,
+            capability=Capability.REFUND_PAYMENTS,
+            subject_type="payments.refund",
+            subject_id=refund.pk,
+            parameters={"refund_id": refund.pk},
+            note=cleaned,
+            approval=approval,
+            now=resolved_now,
+        )
         refund.status = Refund.Status.PROCESSED
         refund.processed_at = resolved_now
         if refund.sent_at is None:

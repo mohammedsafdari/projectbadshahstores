@@ -1,15 +1,16 @@
 """Read-only admin screens for online payments and refunds (D77, D78).
 
 Online payments change only through the gateway webhook, and refunds only
-through the refund service. The owner can read them here; the role capability
-``VIEW_PAYMENTS`` decides who may read payments and webhook events, and
-``REFUND_PAYMENTS`` decides who may read refunds.
+through the refund service. Payments and refunds are owner-only in the admin
+(D104): they hold gateway ids and the money of every customer. The webhook
+event log stays on the ``VIEW_PAYMENTS`` capability.
 """
 
 from __future__ import annotations
 
 from django.contrib import admin
 
+from apps.accounts.admin_access import is_owner_user
 from apps.accounts.capabilities import Capability, has_capability
 
 from .models import Payment, Refund, WebhookEvent
@@ -40,8 +41,18 @@ class _ReadOnlyAdmin(admin.ModelAdmin):
         return [field.name for field in self.model._meta.fields]
 
 
+class _OwnerReadOnlyAdmin(_ReadOnlyAdmin):
+    """Read-only, and only an owner may open it (D104)."""
+
+    def has_view_permission(self, request, obj=None) -> bool:
+        return is_owner_user(request.user)
+
+    def has_module_permission(self, request) -> bool:
+        return is_owner_user(request.user)
+
+
 @admin.register(Payment)
-class PaymentAdmin(_ReadOnlyAdmin):
+class PaymentAdmin(_OwnerReadOnlyAdmin):
     list_display = (
         "created_at",
         "order",
@@ -59,7 +70,7 @@ class PaymentAdmin(_ReadOnlyAdmin):
 
 
 @admin.register(Refund)
-class RefundAdmin(_ReadOnlyAdmin):
+class RefundAdmin(_OwnerReadOnlyAdmin):
     capability = Capability.REFUND_PAYMENTS
 
     list_display = (

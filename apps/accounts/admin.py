@@ -4,6 +4,7 @@ from typing import cast
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.utils import unquote
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm as AuthUserChangeForm
 from django.contrib.auth.forms import UserCreationForm as AuthUserCreationForm
@@ -20,6 +21,15 @@ from apps.accounts.capabilities import (
 )
 from apps.accounts.capability_services import RoleCapabilityError, set_role_capabilities
 from apps.accounts.models import RoleCapability, User
+from apps.accounts.owner_protection import (
+    RIGHTS_FIELDS,
+    OwnerProtectionError,
+    StaffRightsError,
+    change_staff_rights,
+    guard_last_owner,
+    guard_owner_device_reset,
+    record_refusal,
+)
 from apps.accounts.staff_two_factor import enrolment_deadline, reset_staff_two_factor
 from apps.accounts.verification import invalidate_email_codes
 from apps.core.phone import normalise_phone
@@ -198,6 +208,24 @@ class UserAdmin(BaseUserAdmin):
         "two_factor_enrol_until",
     )
 
+    # The Django admin gives a non-owner nothing (D104): the user list holds
+    # every phone number and every role, so only an owner may open it at all.
+    def has_module_permission(self, request: HttpRequest) -> bool:
+        return _can_manage_capabilities(request.user)
+
+    def has_view_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return _can_manage_capabilities(request.user)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return _can_manage_capabilities(request.user)
+
+    def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return _can_manage_capabilities(request.user)
+
+    def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        # Accounts are deactivated, never deleted (D72).
+        return False
+
     def get_readonly_fields(self, request, obj=None):
         if request.user.is_superuser:
             return self.readonly_fields
@@ -232,11 +260,73 @@ class UserAdmin(BaseUserAdmin):
         # ``queryset.filter(is_staff=True)`` skips a customer row by mistake:
         # a customer has no second factor to reset.
         for user in queryset.filter(is_staff=True):
+            try:
+                # The last owner cannot reset their own devices into a lock-out
+                # (D104); somebody else may always reset them.
+                guard_owner_device_reset(actor=cast(User, actor), user=user)
+            except OwnerProtectionError as error:
+                # The event is written here, outside any transaction, so it
+                # survives the refusal.
+                record_refusal(cast(User, actor), user, error.reason)
+                messages.error(request, str(error))
+                continue
             reset_staff_two_factor(actor=cast(User, actor), user=user)
             changed += 1
         messages.success(request, f"Reset two-factor authentication for {changed} account(s).")
 
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        """Refuse a last-owner change BEFORE Django opens its transaction.
+
+        Django wraps the whole change form in ``transaction.atomic()``, so an
+        event written inside ``save_model`` would roll back with the refusal.
+        This method runs outside that block: it checks the posted values first,
+        records ``owner_protection_refused`` and answers 403 (D104).
+        """
+        if request.method == "POST" and object_id is not None:
+            target = self.get_object(request, unquote(object_id))
+            if target is not None:
+                self._guard_posted_rights(request, target)
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
+    def _guard_posted_rights(self, request, target: User) -> None:
+        """Check the posted rights against the last-owner rule (D104)."""
+        actor = request.user if isinstance(request.user, User) else None
+        posted_role = request.POST.get("role", target.role)
+        try:
+            # A checkbox that is absent means "off": that is how the admin form
+            # sends an unticked is_active or is_staff box.
+            guard_last_owner(
+                target,
+                actor=actor,
+                deactivating=target.is_active and "is_active" not in request.POST,
+                demoting=target.role == ROLE_OWNER and posted_role != ROLE_OWNER,
+                unstaffing=target.is_staff and "is_staff" not in request.POST,
+            )
+        except OwnerProtectionError as error:
+            if actor is not None:
+                record_refusal(actor, target, error.reason)
+            raise PermissionDenied(str(error)) from error
+
     def save_model(self, request, obj, form, change):
+        """Route a rights change through the owner-only service (D104).
+
+        A role, ``is_staff`` or ``is_active`` change is the one thing this page
+        may not write by itself: the service protects the last owner, writes
+        the audit row and ends that person's sessions. Everything else on the
+        form is saved by Django as usual.
+        """
+        if change:
+            # ``changed_data`` lists the field names the person really edited,
+            # so an untouched form changes no rights and bumps no session.
+            posted = {field: getattr(obj, field) for field in RIGHTS_FIELDS}
+            edited = {field: value for field, value in posted.items() if field in form.changed_data}
+            if edited:
+                try:
+                    change_staff_rights(request.user, obj, note="Staff rights (admin)", **edited)
+                except (OwnerProtectionError, StaffRightsError) as error:
+                    # A refusal is a 403 page: the change never happens.
+                    messages.error(request, str(error))
+                    raise PermissionDenied(str(error)) from error
         # A staff account the owner creates starts with a forced password change
         # and a 24-hour window to set up its app (D103, decision 8): the owner
         # hands over a first password, and the person chooses their own and
@@ -342,7 +432,13 @@ class RoleCapabilityAdmin(admin.ModelAdmin):
         request: HttpRequest,
         extra_context: dict[str, object] | None = None,
     ) -> HttpResponse:
-        """There is only the matrix, so the list URL opens it."""
+        """There is only the matrix, so the list URL opens it.
+
+        The permission is checked here as well: without it a non-owner would
+        get a redirect instead of the 403 the admin lockdown promises (D104).
+        """
+        if not _can_manage_capabilities(request.user):
+            raise PermissionDenied
         return HttpResponseRedirect(reverse("admin:accounts_rolecapability_matrix"))
 
     def matrix_view(self, request: HttpRequest) -> HttpResponse:

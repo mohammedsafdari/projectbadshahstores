@@ -10,14 +10,15 @@ from django.forms import ModelForm
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
-from apps.accounts.capabilities import Capability, has_capability
+from apps.accounts.admin_access import is_owner_user
+from apps.core.approvals import is_owner
 
 from .audit import (
     AUDITED_SHOP_SETTINGS_FIELDS,
     record_shop_settings_change,
     snapshot_shop_settings_from_db,
 )
-from .models import AuditLog, SecurityEvent, ShopSettings
+from .models import ApprovalRequest, AuditLog, SecurityEvent, ShopSettings
 
 
 # Mapping and Sequence are read-only types, so a dict[str, list[str]] is
@@ -73,14 +74,13 @@ class AuditLogAdmin(admin.ModelAdmin):
         return format_changes(obj.changes)
 
     # With change permission off, Django shows the entry as read-only and
-    # removes the bulk "delete selected" action. The role capability alone
-    # decides who may read the log (D75 amendment); Django model permissions no
-    # longer take part.
+    # removes the bulk "delete selected" action. The audit log is owner-only
+    # (D104): it names every price and every staff change.
     def has_view_permission(self, request, obj=None):
-        return has_capability(request.user, Capability.AUDIT_READ)
+        return is_owner_user(request.user)
 
     def has_module_permission(self, request):
-        return has_capability(request.user, Capability.AUDIT_READ)
+        return is_owner_user(request.user)
 
     def has_add_permission(self, request):
         return False
@@ -104,6 +104,17 @@ class ShopSettingsAdmin(admin.ModelAdmin):
 
     # A second row would make "the settings" ambiguous, so the admin cannot add
     # one; the row must stay for the site to work, so it cannot be deleted.
+    # The whole page is owner-only (D104): it holds the refund, delivery and
+    # approval thresholds.
+    def has_module_permission(self, request) -> bool:
+        return is_owner_user(request.user)
+
+    def has_view_permission(self, request, obj=None) -> bool:
+        return is_owner_user(request.user)
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return is_owner_user(request.user)
+
     def has_add_permission(self, request) -> bool:
         return False
 
@@ -150,11 +161,8 @@ class ShopSettingsAdmin(admin.ModelAdmin):
 
 def may_read_security_events(user: object) -> bool:
     """True for an active staff superuser or OWNER only (D103)."""
-    from apps.accounts.models import User
-
-    if not isinstance(user, User):
-        return False
-    return user.is_active and user.is_staff and (user.is_superuser or user.role == User.ROLE_OWNER)
+    # One rule, one place: ``is_owner`` is the same test the approval gate uses.
+    return is_owner(user)
 
 
 @admin.register(SecurityEvent)
@@ -183,7 +191,51 @@ class SecurityEventAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        # Deciding happens on the Approvals page, never in the admin (D104).
         return False
 
     def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
         return False
+
+
+@admin.register(ApprovalRequest)
+class ApprovalRequestAdmin(admin.ModelAdmin):
+    """The approval queue, readable by the owner only and never editable.
+
+    Decisions are made on the staff Approvals page, where the action runs
+    inside the approver's request; the admin is the owner's history (D104).
+    """
+
+    list_display = (
+        "created_at",
+        "kind",
+        "amount",
+        "state",
+        "requester",
+        "decider",
+        "decided_at",
+        "executed_at",
+    )
+    list_filter = ("kind", "state")
+    search_fields = ("subject_id", "note")
+    list_select_related = ("requester", "decider")
+    ordering = ("-created_at", "-id")
+    list_per_page = 50
+
+    def has_module_permission(self, request: HttpRequest) -> bool:
+        return is_owner_user(request.user)
+
+    def has_view_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return is_owner_user(request.user)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
+        return False
+
+    def get_readonly_fields(self, request: HttpRequest, obj: object = None) -> list[str]:
+        return [field.name for field in self.model._meta.fields]
